@@ -117,7 +117,7 @@ def run_session(folder: Path) -> tuple[pd.DataFrame, dict]:
                       imu[[f"{p}_ax", f"{p}_ay", f"{p}_az"]].to_numpy(float) / ACC_LSB_PER_MS2,
                       imu[[f"{p}_gx", f"{p}_gy", f"{p}_gz"]].to_numpy(float) / GYR_LSB_PER_DPS)
 
-    predictor = StrikePredictor()
+    predictor = StrikePredictor(background_fit=False)  # same result every run
     pending = {}  # (foot, strike number) -> {method: [time first available, latest estimate]}
     rows, zank_steps = [], {foot: [] for foot in FOOT_NAME}
     strike_list = list(zip(strikes["sender_t_us"].to_numpy() / 1e6, strikes["foot"].to_numpy()))

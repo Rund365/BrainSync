@@ -9,24 +9,71 @@ Estimates for the next landing, all in sender time:
   B3 rise       the swinging foot leaves the ground (events.py RISE) + its usual RISE->landing delay
   B5 fall       its rise is ending (events.py FALL) + its usual FALL->landing delay
   B4 top        its highest point (events.py TOP) + its usual TOP->landing delay
-B1 / B2 need a forward swing; B3 / B4 / B5 also work without one (e.g. stepping in place).
-Fused by inverse variance: each estimate weighs 1 / (its recent error)², so the newest,
-most precise one dominates as the landing approaches. Estimates far from the most precise
-one are left out.
+  B6 Zank       Zank, Nescher, Kunz, VRST 2013, their Z-II: time left after the UP event =
+                a + b * (UP - SW) (their Eq. 1, linear, events 1 and 3; events.py), a and b fitted
+                by least squares (their Eq. 2) on this foot's earlier steps, so a faster swing is
+                predicted shorter at once
+  B7 Zank end   the same with their Z-IV events 1 and 4: time left after SE = a + b * (SE - SW)
+                (fitted linear, not quadratic as theirs: fewer steps to fit on). SE comes about
+                60 ms before the landing, so B7 only helps when the beat can still move that late
+  B8 foot path  time left = a quadratic ridge regression on the swinging foot's path now (events.py
+                path(): height, vertical speed and acceleration since the foot left the ground,
+                its highest point so far, the pitch rate and the tilt), refitted on the path
+                samples 80-300 ms before earlier landings. Unlike the others it is updated at every
+                sample, so it sees how this swing is going
+B1 / B2 / B6 / B7 need a forward swing; B3 / B4 / B5 also work without one (e.g. stepping in place).
+Once the landing is near, B8 is the prediction (B8_HANDOVER_S). Before that the estimates are fused by
+inverse variance: each weighs 1 / (its recent error)², so the newest, most precise one dominates
+as the landing approaches. Estimates far from the most precise one are left out.
 
-Everything is learned per person and per foot from the IMU landings (events.py LAND, fed to
-on_strike): on each landing the delays and the step time are added to rolling medians, and
+Everything is learned per person and per foot from the IMU strikes (fed to on_strike): on each
+landing the delays and the step time are added to rolling medians, and
 each method's error is recorded to update its weight.
 """
+import threading
 from collections import deque
 from dataclasses import dataclass, field
 from statistics import median
+
+import numpy as np
 
 RIGHT, LEFT = 1, 2
 HISTORY = 8  # strides kept for the rolling medians
 MIN_HISTORY = 3
 PRIOR_SIGMA_S = {"B0": 0.040, "B1": 0.025, "B2": 0.012,
-                 "B3": 0.030, "B4": 0.025, "B5": 0.025}  # B3 / B4 / B5: spread measured on the recordings
+                 "B3": 0.030, "B4": 0.025, "B5": 0.025,  # B3 / B4 / B5: spread measured on the recordings
+                 "B6": 0.055,  # B6 / B7: spread of Zank's Z-II / Z-IV fitted live on recording 2026-12-06
+                 "B7": 0.040,  # (prediction_comparison.py)
+                 "B8": 0.030}
+ZANK = {"B6": ("SW", "UP"), "B7": ("SW", "SE")}  # estimate -> (first event, last event)
+ZANK_STEPS = 30  # B6 / B7 are fitted on this foot's last steps
+ZANK_MIN_STEPS = 10  # and only once it has this many (prediction_comparison.py MIN_FIT)
+# B8
+# Inputs, events.py path(); pitch rate and tilt added +2-3 points (2026-12-06 replay)
+PATH_FEATURES = ("h", "vz", "av", "hmax", "since_top", "since_flat", "ttc", "w", "tilt")
+PATH_TRAIN_S = (0.08, 0.30)  # path samples this long before a landing train B8
+PATH_ROWS = 3000  # training samples kept (both feet: ~60 strikes)
+PATH_MIN_ROWS = 200  # B8 starts after this many (~10 strikes)
+PATH_REFIT = 5  # refitted every this many strikes
+# The regression: "lgbm" (LightGBM, Ke et al., NeurIPS 2017) or "ridge" (quadratic ridge, numpy
+# only). Replayed on 2026-12-06 (both sessions, both feet), LightGBM put 58 % of the predictions
+# made 250-80 ms ahead and 66 % of those 80 ms ahead within ±30 ms of the FSR, the ridge 57 / 55 %
+PATH_MODEL = "lgbm"
+PATH_LGBM = dict(n_estimators=150, learning_rate=0.05, num_leaves=7, min_child_samples=10, n_jobs=1,
+                 verbose=-1)  # small trees: a few thousand samples
+PATH_RIDGE = 10.0  # ridge penalty on the standardised quadratic terms (0.1-10 tried: within 2 points)
+PATH_LEFT_S = (0.0, 0.8)  # a time left outside this is not trusted
+# B8 is the prediction, without fusion, once the other estimates put the landing less than this
+# far ahead. B8 is trained on the last PATH_TRAIN_S of the swing, so earlier it cannot know how much
+# more is left, and the event clues are used. Replayed on 2026-12-06 (both feet): every prediction
+# 250-80 ms ahead within ±30 ms of the FSR, 56 % (walk) / 52 % (calibration walk), against 44 / 24 %
+# fused with B8 among the others (inverse-variance fusion pulls it towards the event clues, which do
+# not see this swing); 300 ms ahead 46 / 21 %, while B8 used at any time gave 1 / 2 %
+B8_HANDOVER_S = 0.30
+# Each method is judged on its estimate from this long before the landing: B8 changes at every
+# sample, and its estimate just before the landing is right by construction, not by skill
+JUDGE_S = 0.10
+ZANK_LEFT_S = (0.0, 1.5)  # last event -> landing, plausible range (prediction_comparison.py MAX_LEAD_S)
 RISE_DELAY_S = (0.1, 0.8)  # rise -> landing, plausible range
 TOP_DELAY_S = (0.02, 0.5)  # top of the lift -> strike, plausible range (also for FALL)
 MIN_SIGMA_S = 0.004
@@ -60,7 +107,11 @@ def other(foot: int) -> int:
 
 
 class StrikePredictor:
-    def __init__(self):
+    def __init__(self, background_fit: bool = True):
+        """background_fit: refit B8 in a thread, so the live loop never waits for it (a replay
+        fits in line, to give the same result every time)."""
+        self.background_fit = background_fit
+        self._fitting = False
         self.step_times = {f: deque(maxlen=HISTORY) for f in (RIGHT, LEFT)}  # step ending on foot f
         self.to_delay = {f: deque(maxlen=HISTORY) for f in (RIGHT, LEFT)}
         self.ms_delay = {f: deque(maxlen=HISTORY) for f in (RIGHT, LEFT)}
@@ -69,11 +120,19 @@ class StrikePredictor:
         self.top_delay = {f: deque(maxlen=HISTORY) for f in (RIGHT, LEFT)}
         self.fall_delay = {f: deque(maxlen=HISTORY) for f in (RIGHT, LEFT)}
         self._air = {f: {} for f in (RIGHT, LEFT)}  # foot -> {"RISE": t, "FALL": t, "TOP": t} since its last landing
+        # estimate -> foot -> (last - first event, landing - last event) per step
+        self.zank = {m: {f: deque(maxlen=ZANK_STEPS) for f in (RIGHT, LEFT)} for m in ZANK}
+        self._zank = {f: {} for f in (RIGHT, LEFT)}  # foot -> {"SW": t, "UP": t, "SE": t} of its current swing
         self.errors = {m: deque(maxlen=HISTORY) for m in PRIOR_SIGMA_S}
         self.last_strike = None  # (foot, sender_s)
         self.strike_count = 0
         self.recent_steps = deque(maxlen=4 * HISTORY)  # step times of both feet, in order
         self._swing = {f: {} for f in (RIGHT, LEFT)}  # foot -> {"TO": t, "MS": t} of its current swing
+        self._path_swing = {f: deque(maxlen=60) for f in (RIGHT, LEFT)}  # (t, features) of the current swing
+        self._path_now = {f: None for f in (RIGHT, LEFT)}
+        self._path_X, self._path_y = deque(maxlen=PATH_ROWS), deque(maxlen=PATH_ROWS)
+        self._path_model = None  # features -> time left (s)
+        self._path_strikes = 0
         self._made = deque(maxlen=256)  # (now, foot, {method: estimate}) for the coming strike, for scoring
 
     # ----------- Inputs -----------
@@ -84,13 +143,23 @@ class StrikePredictor:
             self._swing[foot]["MS"] = sender_s
         elif kind in ("RISE", "FALL", "TOP"):
             self._air[foot][kind] = sender_s
+        elif kind == "SW":
+            self._zank[foot] = {"SW": sender_s}
+        elif kind in ("UP", "SE"):
+            self._zank[foot][kind] = sender_s
+
+    def on_path(self, foot: int, path: dict | None):
+        """The foot's path now (events.py FootTracker.path()), None while it is flat."""
+        self._path_now[foot] = path
+        if path is not None:
+            self._path_swing[foot].append((path["t"], [path[k] for k in PATH_FEATURES]))
 
     def on_strike(self, foot: int, sender_s: float) -> dict:
         """Learn from a real strike. Returns each method's error (actual - predicted) for it."""
         errors = {}
-        # Each method is judged on its latest estimate made before the landing (the landing is
-        # reported a little after it happened: events.py LAND)
-        made = next(((f, est) for now, f, est in reversed(self._made) if now <= sender_s), None)
+        # Each method is judged on its estimate from JUDGE_S before the landing (the landing is
+        # reported a little after it happened)
+        made = next(((f, est) for now, f, est in reversed(self._made) if now <= sender_s - JUDGE_S), None)
         if self.last_strike and made is not None and made[0] == foot:
             made = made[1]
             for method in PRIOR_SIGMA_S:
@@ -115,6 +184,12 @@ class StrikePredictor:
         if "FALL" in air and TOP_DELAY_S[0] < sender_s - air["FALL"] < TOP_DELAY_S[1]:
             self.fall_delay[foot].append(sender_s - air["FALL"])
         self._air[foot] = {}
+        self._learn_path(foot, sender_s)
+        z = self._zank[foot]
+        for method, (first, last) in ZANK.items():
+            if first in z and last in z and ZANK_LEFT_S[0] < sender_s - z[last] < ZANK_LEFT_S[1]:
+                self.zank[method][foot].append((z[last] - z[first], sender_s - z[last]))
+        self._zank[foot] = {}
         if self.last_strike and self.last_strike[0] != foot:
             step = sender_s - self.last_strike[1]
             if STEP_RANGE_S[0] < step < STEP_RANGE_S[1]:
@@ -166,6 +241,55 @@ class StrikePredictor:
             return 1.0
         return max(SCALE_RANGE[0], min(SCALE_RANGE[1], now_s / median(usual))) ** SCALE_POWER
 
+    def _zank_left(self, method: str, foot: int, dt: float) -> float:
+        """B6 / B7: time from the last event to the landing, a + b * dt, least squares over this
+        foot's steps."""
+        xs, ys = zip(*self.zank[method][foot])
+        x_mean, y_mean = sum(xs) / len(xs), sum(ys) / len(ys)
+        sxx = sum((x - x_mean) ** 2 for x in xs)
+        b = sum((x - x_mean) * (y - y_mean) for x, y in zip(xs, ys)) / sxx if sxx > 0 else 0.0
+        return y_mean + b * (dt - x_mean)
+
+    def _learn_path(self, foot: int, sender_s: float):
+        for t, x in self._path_swing[foot]:
+            if PATH_TRAIN_S[0] <= sender_s - t <= PATH_TRAIN_S[1]:
+                self._path_X.append(x)
+                self._path_y.append(sender_s - t)
+        self._path_swing[foot].clear()
+        self._path_strikes += 1
+        if self._path_strikes % PATH_REFIT == 0 and len(self._path_y) >= PATH_MIN_ROWS and not self._fitting:
+            X, y = np.array(self._path_X), np.array(self._path_y)
+            if self.background_fit:
+                self._fitting = True
+                threading.Thread(target=self._fit_path, args=(X, y), daemon=True).start()
+            else:
+                self._fit_path(X, y)
+
+    def _fit_path(self, X: np.ndarray, y: np.ndarray):
+        try:
+            if PATH_MODEL == "lgbm":
+                import lightgbm
+                booster = lightgbm.LGBMRegressor(**PATH_LGBM).fit(X, y).booster_
+                self._path_model = lambda x: float(booster.predict(x[None, :])[0])
+            else:
+                mean, std = X.mean(axis=0), X.std(axis=0) + 1e-9
+                Q = _quadratic((X - mean) / std)
+                q_mean, y_mean = Q.mean(axis=0), y.mean()
+                Qc = Q - q_mean
+                w = np.linalg.solve(Qc.T @ Qc + PATH_RIDGE * np.eye(Q.shape[1]), Qc.T @ (y - y_mean))
+                b = y_mean - q_mean @ w
+                self._path_model = lambda x: float(_quadratic(((x - mean) / std)[None, :])[0] @ w + b)
+        finally:
+            self._fitting = False
+
+    def _path_left(self, path: dict) -> float | None:
+        """B8: time from the path sample to the landing, or None without a model."""
+        model = self._path_model  # one read: a background fit may replace it
+        if model is None:
+            return None
+        left = model(np.array([path[k] for k in PATH_FEATURES], float))
+        return left if PATH_LEFT_S[0] < left < PATH_LEFT_S[1] else None
+
     def sigma(self, method: str) -> float:
         errs = self.errors[method]
         if len(errs) < MIN_HISTORY:
@@ -197,6 +321,15 @@ class StrikePredictor:
             estimates["B4"] = air["TOP"] + median(self.top_delay[foot])
         if "FALL" in air and len(self.fall_delay[foot]) >= MIN_HISTORY:
             estimates["B5"] = air["FALL"] + median(self.fall_delay[foot])
+        z = self._zank[foot]
+        for method, (first, last) in ZANK.items():
+            if first in z and last in z and len(self.zank[method][foot]) >= ZANK_MIN_STEPS:
+                estimates[method] = z[last] + self._zank_left(method, foot, z[last] - z[first])
+        path = self._path_now[foot]
+        if path is not None:
+            left = self._path_left(path)
+            if left is not None:
+                estimates["B8"] = path["t"] + left
 
         # A rhythm guess that is long past (no swing seen) means the person stopped
         if "B0" in estimates and not swing and not air and now_sender_s > estimates["B0"] + 0.15:
@@ -208,6 +341,12 @@ class StrikePredictor:
         made = {**(self._made[-1][2] if self._made else {}), **estimates}  # each method's latest
         if not self._made or self._made[-1][2] != made:
             self._made.append((now_sender_s, foot, made))
+        all_estimates = {m: (estimates[m], self.sigma(m)) for m in estimates}
+        if "B8" in estimates:
+            b8 = estimates.pop("B8")
+            if not estimates or self._inverse_variance(estimates) - now_sender_s < B8_HANDOVER_S:
+                return StrikePrediction(foot=foot, sender_s=b8, sigma_s=self.sigma("B8"), method="B8",
+                                        estimates=all_estimates, strike_number=self.strike_count)
         weights = {m: 1.0 / self.sigma(m) ** 2 for m in estimates}
         if FUSE_GATE:
             best = max(weights, key=lambda m: (weights[m], m))  # a tie goes to the later event
@@ -218,9 +357,13 @@ class StrikePredictor:
         return StrikePrediction(
             foot=foot, sender_s=t, sigma_s=total ** -0.5,
             method=max(weights, key=weights.get),
-            estimates={m: (estimates[m], self.sigma(m)) for m in estimates},
+            estimates=all_estimates,
             strike_number=self.strike_count,
         )
+
+    def _inverse_variance(self, estimates: dict) -> float:
+        weights = {m: 1.0 / self.sigma(m) ** 2 for m in estimates}
+        return sum(estimates[m] * w for m, w in weights.items()) / sum(weights.values())
 
     def state(self) -> dict:
         def med(d):
@@ -234,3 +377,10 @@ class StrikePredictor:
             "fall_delay_ms": {"right": med(self.fall_delay[RIGHT]), "left": med(self.fall_delay[LEFT])},
             "sigma_ms": {m: round(self.sigma(m) * 1000, 1) for m in PRIOR_SIGMA_S},
         }
+
+
+def _quadratic(X: np.ndarray) -> np.ndarray:
+    """The features and all their products of two (no constant: the intercept is fitted apart)."""
+    n = X.shape[1]
+    pairs = [X[:, i] * X[:, j] for i in range(n) for j in range(i, n)]
+    return np.column_stack([X] + pairs)

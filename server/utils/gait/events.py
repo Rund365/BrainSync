@@ -24,6 +24,10 @@ IMU only (the FSR is not an input):
         have lifted since its last landing (RISE) and is nearly flat at the jump (the tilt carried
         by calibration.py): a toe-off is steep (simulated walking: 50-70°), a landing is not
         (recordings: at most 30°): reported IMPACT_MOVE_S later.
+        Once Sabatini's events run, a landing also needs a mid-swing (MS) since the last one: in his
+        cycle (Fig. 2) the heel strike follows the mid-swing. Without it, the jolt the foot gets at
+        push-off, when the other foot lands, passed as a landing (recording 2026-12-06: 142 of 414
+        LANDs, all at 50-66% of the stride).
   RISE  after the foot has been flat for a moment, its vertical speed (vertical acceleration from
         calibration.py, integrated from rest) first goes up: the foot leaves the ground.
   FALL  the upward speed has fallen back to FALL_FRAC of its peak: the rise is ending. It comes
@@ -31,6 +35,22 @@ IMU only (the FSR is not an input):
         against ±13-18 ms for TOP), so it is often known in time when TOP is not yet.
   TOP   the vertical speed turns from up to down: the foot's highest point.
 These work with or without a forward swing. All are reported live.
+
+Two events of Zank, Nescher, Kunz, "Robust Prediction of Auditory Step Feedback for Forward Walking",
+VRST 2013 (their Fig. 3, events 1 and 3), for the strike predictor's B6:
+  SW    the pitch rate crosses zero and the swing starts (the moment TO is reported)
+  UP    in that swing, after the forward acceleration has crossed zero going negative, the upward
+        acceleration (along the calibrated "up", gravity removed) crosses zero going negative.
+        Both accelerations are smoothed like the pitch rate (prediction_comparison.py, same rules).
+  SE    the pitch rate crosses zero again and the swing ends (their event 4), for B7
+
+Foot path (path(), for the strike predictor's B8): the vertical speed and height of the IMU,
+integrated from the vertical acceleration and set back to zero whenever the foot is flat (Sabatini's
+foot-flat: stance and |pitch rate| < 30 dps). This is the zero-velocity update of shoe-mounted
+inertial navigation (Foxlin, "Pedestrian Tracking with Shoe-Mounted Inertial Sensors", IEEE Computer
+Graphics and Applications 25(6), 2005), kept to the vertical. Its Kalman filter only corrects the
+path while the foot is flat, so during the swing, which is what the prediction needs, it is this
+integration from the last flat moment.
 
 For analysis only, on_strike() measures how late the FSR fires after the IMU landing.
 """
@@ -74,9 +94,9 @@ STANCE, PUSH_OFF, SWING, LANDING = "stance", "push_off", "swing", "landing"
 @dataclass
 class GaitEvent:
     foot: int
-    kind: str  # "HO", "TO", "MS", "HS" (Sabatini), "LAND", "RISE", "FALL" or "TOP"
+    kind: str  # "HO", "TO", "MS", "HS" (Sabatini), "LAND", "RISE", "FALL", "TOP", "SW", "UP" or "SE" (Zank)
     sender_s: float
-    value_dps: float  # °/s for Sabatini's events, m/s² jump for LAND, m/s for RISE / TOP
+    value_dps: float  # °/s for Sabatini's events, SW and SE, m/s² jump for LAND, m/s for RISE / TOP, m/s² for UP
 
 
 class FootTracker:
@@ -102,6 +122,11 @@ class FootTracker:
         self._falling = False
         self._vz = self._vz_max = 0.0
         self._rising = False
+        self._swung = True  # a mid-swing since the last landing
+        self._zank_acc = None  # smoothed (forward, upward) acceleration
+        self._zank_step = 0  # in this swing: 1 = SW seen, 2 = forward acceleration crossed zero, 3 = UP sent
+        self._path = None  # foot path since the last flat moment: [t left flat, vz, h, h max, t of h max]
+        self._path_now = None  # the latest path features (path())
 
     @property
     def fsr_delay_s(self):
@@ -123,7 +148,35 @@ class FootTracker:
             return events
         w = self.calib.pitch_rate(gyr)
         self._filtered = w if self._filtered is None else self._filtered + FILTER_ALPHA * (w - self._filtered)
-        return events + self._detect(t, self._filtered)
+        sabatini = self._detect(t, self._filtered)
+        sabatini += self._zank(t, np.asarray(acc, float))
+        if any(e.kind == "MS" for e in sabatini):
+            self._swung = True
+        self._follow_path(t, acc, w)
+        return events + sabatini
+
+    def _follow_path(self, t: float, acc, w: float):
+        """Foot path (module docstring), after the sample's events (the state is up to date)."""
+        av = self.calib.vertical_acc(acc)
+        if av is None or (self.state == STANCE and abs(w) < FF_DPS):  # flat: speed and height are 0
+            self._path = self._path_now = None
+            return
+        if self._path is None:
+            self._path = [t, 0.0, 0.0, 0.0, t]
+        p = self._path
+        p[1] += av * SAMPLE_S
+        p[2] += p[1] * SAMPLE_S
+        if p[2] > p[3]:
+            p[3], p[4] = p[2], t
+        tilt = self.calib.tilt_now_deg()
+        self._path_now = {"t": t, "h": p[2], "vz": p[1], "av": av, "hmax": p[3], "since_top": t - p[4],
+                          "since_flat": t - p[0], "ttc": p[2] / max(-p[1], 0.02), "w": w,
+                          "tilt": 0.0 if tilt is None else tilt}
+
+    def path(self) -> dict | None:
+        """The foot path now (m, m/s, m/s², s; pitch rate w in dps, tilt from flat in degrees), or
+        None while the foot is flat or without "up"."""
+        return self._path_now
 
     def on_strike(self, t: float):
         """FSR strike of this foot (sender time). Analysis only: measures how late the FSR fires."""
@@ -158,6 +211,8 @@ class FootTracker:
             return events
         if self.last_land is not None and t - self.last_land < LAND_GAP_S:
             return events
+        if self.calib.ready and self.calib.axis is not None and not self._swung:
+            return events  # no swing since the last landing: a push-off jolt, not a landing
         self._candidate, self._settle = (t - IMPACT_SAMPLE_LAG_S, jump), []
         tilt = self.calib.tilt_now_deg()
         self._quick = self._rising and tilt is not None and tilt < LAND_TILT_DEG
@@ -166,6 +221,7 @@ class FootTracker:
     def _accept(self, t_land: float, jump: float) -> list:
         self._candidate, self._held = None, []
         self.last_land = t_land
+        self._swung = False
         self.calib.on_land(t_land)
         self._climb_from, self._vz, self._vz_max, self._rising = t_land + FLAT_S, 0.0, 0.0, False
         self._falling = False
@@ -191,6 +247,26 @@ class FootTracker:
             return [GaitEvent(self.foot, "TOP", t, self._vz_max)]
         return []
 
+    def _zank(self, t: float, acc: np.ndarray) -> list:
+        """Zank's UP event (module docstring). Needs "up"; forward = up x pitch axis."""
+        up = self.calib.up
+        if up is None:
+            return []
+        forward = np.cross(up, self.calib.sign * self.calib.axis)
+        now = (float(acc @ forward) / float(np.linalg.norm(forward)), float(acc @ up) - G)
+        prev = self._zank_acc
+        if prev is not None:
+            now = tuple(p + FILTER_ALPHA * (n - p) for p, n in zip(prev, now))
+        self._zank_acc = now
+        if prev is None or self.state != SWING or self._zank_step == 0:
+            return []
+        if self._zank_step == 1 and prev[0] > 0 >= now[0]:
+            self._zank_step = 2
+        if self._zank_step == 2 and prev[1] > 0 >= now[1]:
+            self._zank_step = 3
+            return [GaitEvent(self.foot, "UP", t, now[1])]
+        return []
+
     def _enter(self, state: str, t: float):
         self.state = state
         self._state_since = t
@@ -213,6 +289,8 @@ class FootTracker:
             elif w > 0:  # the swing pulse has started
                 value, t_to = self._extreme
                 self._enter(SWING, t_to)
+                events.append(GaitEvent(self.foot, "SW", t, w))
+                self._zank_step = 1
                 if value < 0:  # no negative peak = the push-off was missed: no TO
                     return events + [GaitEvent(self.foot, "TO", t_to, value)]
 
@@ -223,8 +301,11 @@ class FootTracker:
                 value, t_ms = self._extreme
                 sent = self._ms_sent
                 self._enter(LANDING, t_ms)
+                end = [GaitEvent(self.foot, "SE", t, w)] if self._zank_step else []
+                self._zank_step = 0
                 if value > 0 and not sent:
-                    return [GaitEvent(self.foot, "MS", t_ms, value)]
+                    return [GaitEvent(self.foot, "MS", t_ms, value)] + end
+                return end
             elif not self._ms_sent and self._extreme[0] > 0 and w < MS_REPORT_FRAC * self._extreme[0]:
                 self._ms_sent = True  # past the peak: report now, keep the state until the pulse ends
                 return [GaitEvent(self.foot, "MS", self._extreme[1], self._extreme[0])]

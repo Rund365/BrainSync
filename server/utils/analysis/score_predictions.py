@@ -38,14 +38,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # server/
 from utils.gait.calibration import IMU_OF_FOOT, mounting_from, up_from
 from utils.gait.events import FootTracker
 from utils.hardware.sensor_stream import ACC_LSB_PER_MS2, GYR_LSB_PER_DPS
+from utils.engine.strike_tracking import AIM, LEARN_FROM, strike_kind
 from utils.prediction_model.strike_predictor import StrikePredictor
 
 RIGHT, LEFT = 1, 2
 FOOT = {"right": RIGHT, "left": LEFT}
 HORIZONS_MS = (300, 200, 150, 100, 80)
 MIN_LINK_S = 0.004  # fastest sender -> PC delay (simulation/link.py LinkProfile.min_delay_s)
+# A clue updated at every sample (B8) is right "now + its usual lead" at any fixed horizon, so the
+# horizons above flatter it; every prediction over this window (ms before the strike) does not
+WINDOW_MS = (250, 80)
 GOOD_MS = 30  # "on the step" for the alignment numbers (compare.py uses the same band)
-ALL_EVENTS = "HO,TO,MS,HS,RISE,FALL,TOP"
+ALL_EVENTS = "HO,TO,MS,HS,RISE,FALL,TOP,SW,UP,SE,PATH"  # PATH: the foot path (B8)
 
 
 def arrival(imu: pd.DataFrame, strikes: pd.DataFrame) -> np.ndarray:
@@ -73,7 +77,7 @@ def session_calibration(folder: Path, path: Path | None) -> dict | None:
 
 
 def score_session(folder: Path, foot: int, use: set, latency: bool = True,
-                  calibration: dict | None = None) -> pd.DataFrame:
+                  calibration: dict | None = None, learn_from: str = LEARN_FROM, aim: str = AIM) -> pd.DataFrame:
     mounting, up = mounting_from(calibration), up_from(calibration)
     imu = pd.read_csv(folder / "imu_data.csv")
     strikes = pd.read_csv(folder / "strikes.csv")
@@ -86,26 +90,39 @@ def score_session(folder: Path, foot: int, use: set, latency: bool = True,
                    imu[[f"{p}_ax", f"{p}_ay", f"{p}_az"]].to_numpy(float) / ACC_LSB_PER_MS2,
                    imu[[f"{p}_gx", f"{p}_gy", f"{p}_gz"]].to_numpy(float) / GYR_LSB_PER_DPS)
         feet[f] = FootTracker(f, *mounting.get(f, (None, None)), up=up.get(f))
-    predictor = StrikePredictor()
+    predictor = StrikePredictor(background_fit=False)  # same result every run
     preds = []  # (now, foot, predicted_s, method)
+    fsr = sorted(zip(strikes["sender_t_us"].to_numpy() / 1e6, strikes["foot"].to_numpy()))
+    k = 0
     for i, ti in enumerate(t):
+        while k < len(fsr) and fsr[k][0] <= ti:  # as StrikeTracker.on_step: measures the FSR delay
+            feet[int(fsr[k][1])].on_strike(fsr[k][0])
+            k += 1
         for f in (LEFT, RIGHT):  # same order as StrikeTracker.on_imu
             valid, acc, gyr = data[f]
             if not valid[i]:
                 continue
+            strike = learn_from if feet[f].calib.axis is not None else strike_kind(feet[f])
             for e in feet[f].add_sample(ti, acc[i], gyr[i]):
-                if e.kind == "LAND":
+                if e.kind == strike:
                     predictor.on_strike(e.foot, e.sender_s)
                 elif e.kind in use:
                     predictor.on_event(e.foot, e.kind, e.sender_s)
+            if "PATH" in use:
+                predictor.on_path(f, feet[f].path())
         p = predictor.predict(ti)
         if p is not None:
-            preds.append((now[i], p.foot, p.sender_s, p.method))
+            shift = (feet[p.foot].fsr_delay_s or 0.0) if aim == "fsr" else 0.0
+            preds.append((now[i], p.foot, p.sender_s + shift, p.method))
     P = pd.DataFrame(preds, columns=["now", "foot", "pred", "method"])
     actual = np.sort(strikes.loc[strikes["foot"] == foot, "sender_t_us"].to_numpy() / 1e6)
     rows = []
+    mine = P[P["foot"] == foot]
     for s in actual:
         row = {"strike": s}
+        # every prediction made WINDOW_MS before it, each strike counting once
+        w = mine[(mine["now"] >= s - WINDOW_MS[0] / 1000) & (mine["now"] <= s - WINDOW_MS[1] / 1000)]
+        row["window_hit"] = float(np.mean(np.abs(w["pred"] - s) <= GOOD_MS / 1000)) if len(w) else 0.0
         for h in HORIZONS_MS:
             q = P[(P["now"] <= s - h / 1000) & (P["now"] > s - 1.5) & (P["foot"] == foot)]
             if len(q):
@@ -126,6 +143,9 @@ def summary(df: pd.DataFrame) -> dict:
             off = np.median(e)
             out[f"{h} ms: offset / spread"] = f"{off:+.0f} / {np.std(e):.0f}"
             out[f"{h} ms: within ±{GOOD_MS}"] = f"{100 * np.mean(np.abs(e - off) <= GOOD_MS):.0f}%"
+            out[f"{h} ms: within ±{GOOD_MS} of the FSR, of all strikes"] = f"{100 * np.sum(np.abs(e) <= GOOD_MS) / max(len(df), 1):.0f}%"
+    out[f"{WINDOW_MS[0]}-{WINDOW_MS[1]} ms, every prediction: within ±{GOOD_MS} of the FSR"] = \
+        f"{100 * df['window_hit'].mean():.0f}%"
     m = df.get("method_80", pd.Series(dtype=object)).dropna()
     out["80 ms: method used"] = ", ".join(f"{k} {v}" for k, v in m.value_counts().items())
     return out
@@ -137,6 +157,10 @@ def main():
     ap.add_argument("--foot", choices=FOOT, default="right")
     ap.add_argument("--rhythm-only", action="store_true", help="feed only the landings: rhythm only (B0)")
     ap.add_argument("--events", default=ALL_EVENTS, help=f"event kinds fed to the predictor (default: {ALL_EVENTS})")
+    ap.add_argument("--learn-from", choices=["LAND", "HS"], default=LEARN_FROM,
+                    help=f"IMU event that counts as the strike (default: {LEARN_FROM}, strike_tracking.py)")
+    ap.add_argument("--aim", choices=["contact", "fsr"], default=AIM,
+                    help=f"predict the strike event or the FSR (default: {AIM}, strike_tracking.py)")
     ap.add_argument("--calibration", type=Path, default=None,
                     help="imu_calibration.json to use (default: the one in the session's meta.json, if any)")
     ap.add_argument("--no-latency", action="store_true", help="count predictions from when the sample was "
@@ -146,7 +170,8 @@ def main():
     rows = []
     for folder in args.sessions:
         s = summary(score_session(folder, FOOT[args.foot], use, latency=not args.no_latency,
-                                  calibration=session_calibration(folder, args.calibration)))
+                                  calibration=session_calibration(folder, args.calibration),
+                                  learn_from=args.learn_from, aim=args.aim))
         rows.append({"session": folder.name.replace("session_", ""), **s})
     print(pd.DataFrame(rows).set_index("session").T.to_string())
 
