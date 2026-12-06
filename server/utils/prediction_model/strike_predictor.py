@@ -49,8 +49,10 @@ ZANK = {"B6": ("SW", "UP"), "B7": ("SW", "SE")}  # estimate -> (first event, las
 ZANK_STEPS = 30  # B6 / B7 are fitted on this foot's last steps
 ZANK_MIN_STEPS = 10  # and only once it has this many (prediction_comparison.py MIN_FIT)
 # B8
-# Inputs, events.py path(); pitch rate and tilt added +2-3 points (2026-12-06 replay)
-PATH_FEATURES = ("h", "vz", "av", "hmax", "since_top", "since_flat", "ttc", "w", "tilt")
+# Inputs: events.py path(), and which foot. Replayed on the three 2026-12-06 walks, 80 ms ahead within
+# ±30 ms of the FSR: pitch rate and tilt added 2-3 points; the size of the acceleration, the forward
+# acceleration and the foot took the mean from 72 to 80 % (every prediction 250-80 ms: 56 to 61 %)
+PATH_FEATURES = ("h", "vz", "av", "hmax", "since_top", "since_flat", "ttc", "w", "tilt", "an", "af", "foot")
 PATH_TRAIN_S = (0.08, 0.30)  # path samples this long before a landing train B8
 PATH_ROWS = 3000  # training samples kept (both feet: ~60 strikes)
 PATH_MIN_ROWS = 200  # B8 starts after this many (~10 strikes)
@@ -152,7 +154,7 @@ class StrikePredictor:
         """The foot's path now (events.py FootTracker.path()), None while it is flat."""
         self._path_now[foot] = path
         if path is not None:
-            self._path_swing[foot].append((path["t"], [path[k] for k in PATH_FEATURES]))
+            self._path_swing[foot].append((path["t"], _path_x(foot, path)))
 
     def on_strike(self, foot: int, sender_s: float) -> dict:
         """Learn from a real strike. Returns each method's error (actual - predicted) for it."""
@@ -282,12 +284,12 @@ class StrikePredictor:
         finally:
             self._fitting = False
 
-    def _path_left(self, path: dict) -> float | None:
+    def _path_left(self, foot: int, path: dict) -> float | None:
         """B8: time from the path sample to the landing, or None without a model."""
         model = self._path_model  # one read: a background fit may replace it
         if model is None:
             return None
-        left = model(np.array([path[k] for k in PATH_FEATURES], float))
+        left = model(np.array(_path_x(foot, path), float))
         return left if PATH_LEFT_S[0] < left < PATH_LEFT_S[1] else None
 
     def sigma(self, method: str) -> float:
@@ -327,7 +329,7 @@ class StrikePredictor:
                 estimates[method] = z[last] + self._zank_left(method, foot, z[last] - z[first])
         path = self._path_now[foot]
         if path is not None:
-            left = self._path_left(path)
+            left = self._path_left(foot, path)
             if left is not None:
                 estimates["B8"] = path["t"] + left
 
@@ -377,6 +379,11 @@ class StrikePredictor:
             "fall_delay_ms": {"right": med(self.fall_delay[RIGHT]), "left": med(self.fall_delay[LEFT])},
             "sigma_ms": {m: round(self.sigma(m) * 1000, 1) for m in PRIOR_SIGMA_S},
         }
+
+
+def _path_x(foot: int, path: dict) -> list:
+    """B8's inputs from a path sample."""
+    return [float(foot) if k == "foot" else path[k] for k in PATH_FEATURES]
 
 
 def _quadratic(X: np.ndarray) -> np.ndarray:

@@ -16,6 +16,7 @@ from ..gait.calibration import imu_of_foot
 from ..gait.events import FootTracker
 from ..hardware.sensor_stream import SensorStream, ImuMsg, StepMsg, imu_to_units
 from ..prediction_model.strike_predictor import StrikePredictor, RIGHT, LEFT
+from .prediction_score import PredictionScore
 
 MATCH_S = (-0.15, 0.05)  # an IMU landing this far from an FSR step (landing - FSR) is the same step
 # The IMU event that counts as the strike and teaches the predictor: "LAND" (the impact) or "HS"
@@ -55,6 +56,7 @@ class StrikeTracker:
         self.feet = {foot: FootTracker(foot, *mounting.get(foot, (None, None)), up=self.up.get(foot))
                      for foot in (RIGHT, LEFT)}
         self.predictor = StrikePredictor()
+        self.score = PredictionScore()  # how often the prediction is right (prediction_score.py)
         self.log = sensor_logger
         self._last_logged = None
         self._landings = deque(maxlen=8)  # (number, foot, sender_s) of the latest IMU landings
@@ -90,6 +92,7 @@ class StrikeTracker:
         before it (HS is reported at foot-flat), so without a match yet the step gets the number the
         coming strike will have and the FSR time, minus the FSR's delay after a LAND."""
         self.feet[msg.foot].on_strike(msg.sender_s)
+        self.score.on_strike(msg.foot, msg.sender_s)
         match = [(n, t) for n, f, t in self._landings
                  if f == msg.foot and MATCH_S[0] <= t - msg.sender_s <= MATCH_S[1]]
         if match:
@@ -110,7 +113,9 @@ class StrikeTracker:
         pred = self.predictor.predict(now_sender)
         if pred is None:
             return None
-        pc_t = clock.to_pc(pred.sender_s + (self.fsr_delay_s(pred.foot) if AIM == "fsr" else 0.0))
+        target = pred.sender_s + (self.fsr_delay_s(pred.foot) if AIM == "fsr" else 0.0)
+        self.score.on_prediction(pred.foot, now_sender, target)
+        pc_t = clock.to_pc(target)
         self._log_prediction(now_pc, now_sender, pred, pc_t)
         return NextStrike(pc_t, pred.sigma_s, pred.foot, pred.strike_number, pred.method)
 
@@ -134,4 +139,5 @@ class StrikeTracker:
                              "left": round(self.fsr_delay_s(LEFT) * 1000, 1)},
             "predictor": self.predictor.state(),
             "clock": self.stream.clock.state(),
+            "prediction_score": self.score.summary(),
         }

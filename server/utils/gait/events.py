@@ -169,13 +169,16 @@ class FootTracker:
         if p[2] > p[3]:
             p[3], p[4] = p[2], t
         tilt = self.calib.tilt_now_deg()
+        acc = np.asarray(acc, float)
         self._path_now = {"t": t, "h": p[2], "vz": p[1], "av": av, "hmax": p[3], "since_top": t - p[4],
                           "since_flat": t - p[0], "ttc": p[2] / max(-p[1], 0.02), "w": w,
-                          "tilt": 0.0 if tilt is None else tilt}
+                          "tilt": 0.0 if tilt is None else tilt, "an": float(np.linalg.norm(acc)),
+                          "af": self._zank_acc[0] if self._zank_acc else 0.0}
 
     def path(self) -> dict | None:
-        """The foot path now (m, m/s, m/s², s; pitch rate w in dps, tilt from flat in degrees), or
-        None while the foot is flat or without "up"."""
+        """The foot path now (m, m/s, m/s², s; pitch rate w in dps, tilt from flat in degrees, size of
+        the acceleration an and forward acceleration af in m/s²), or None while the foot is flat or
+        without "up"."""
         return self._path_now
 
     def on_strike(self, t: float):

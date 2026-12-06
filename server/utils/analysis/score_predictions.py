@@ -97,12 +97,15 @@ def score_session(folder: Path, foot: int, use: set, latency: bool = True,
     for i, ti in enumerate(t):
         while k < len(fsr) and fsr[k][0] <= ti:  # as StrikeTracker.on_step: measures the FSR delay
             feet[int(fsr[k][1])].on_strike(fsr[k][0])
+            if learn_from == "FSR":  # the FSR strike teaches the predictor
+                predictor.on_strike(int(fsr[k][1]), fsr[k][0])
             k += 1
         for f in (LEFT, RIGHT):  # same order as StrikeTracker.on_imu
             valid, acc, gyr = data[f]
             if not valid[i]:
                 continue
-            strike = learn_from if feet[f].calib.axis is not None else strike_kind(feet[f])
+            strike = (None if learn_from == "FSR" else
+                      learn_from if feet[f].calib.axis is not None else strike_kind(feet[f]))
             for e in feet[f].add_sample(ti, acc[i], gyr[i]):
                 if e.kind == strike:
                     predictor.on_strike(e.foot, e.sender_s)
@@ -157,8 +160,8 @@ def main():
     ap.add_argument("--foot", choices=FOOT, default="right")
     ap.add_argument("--rhythm-only", action="store_true", help="feed only the landings: rhythm only (B0)")
     ap.add_argument("--events", default=ALL_EVENTS, help=f"event kinds fed to the predictor (default: {ALL_EVENTS})")
-    ap.add_argument("--learn-from", choices=["LAND", "HS"], default=LEARN_FROM,
-                    help=f"IMU event that counts as the strike (default: {LEARN_FROM}, strike_tracking.py)")
+    ap.add_argument("--learn-from", choices=["LAND", "HS", "FSR"], default=LEARN_FROM,
+                    help=f"event that counts as the strike (default: {LEARN_FROM}, strike_tracking.py)")
     ap.add_argument("--aim", choices=["contact", "fsr"], default=AIM,
                     help=f"predict the strike event or the FSR (default: {AIM}, strike_tracking.py)")
     ap.add_argument("--calibration", type=Path, default=None,

@@ -577,5 +577,22 @@ class HardwareReadinessTests(unittest.TestCase):
         np.testing.assert_allclose(delays, true, atol=0.001)
 
 
+class PredictionScoreTests(unittest.TestCase):
+    def test_counts_the_prediction_in_force_80_ms_before_the_strike(self):
+        from utils.engine.prediction_score import PredictionScore
+        score = PredictionScore()
+        score.on_prediction(RIGHT, 9.70, 10.050)  # in force 80 ms before: 50 ms off, a miss
+        score.on_prediction(RIGHT, 9.90, 10.020)  # in force 80 ms before: 20 ms off, a hit
+        score.on_prediction(RIGHT, 9.95, 10.000)  # made only 50 ms before: too late to count
+        self.assertTrue(score.on_strike(RIGHT, 10.0))
+        score.on_prediction(LEFT, 10.30, 11.500)  # 0.5 s off: a guess for another strike
+        self.assertFalse(score.on_strike(LEFT, 11.0))
+        self.assertFalse(score.on_strike(RIGHT, 12.0))  # nothing in force: a miss
+        s = score.summary()
+        self.assertEqual((s["right"]["hits"], s["right"]["steps"]), (1, 2))
+        self.assertEqual((s["left"]["hits"], s["left"]["steps"]), (0, 1))
+        self.assertAlmostEqual(s["both"]["percent"], 33.3)
+
+
 if __name__ == "__main__":
     unittest.main()
