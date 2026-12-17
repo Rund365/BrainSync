@@ -331,7 +331,9 @@ class PhaseControllerTests(unittest.TestCase):
 
     def test_music_pauses_while_standing_and_restarts_on_the_step(self):
         from utils.simulation import fast_loop
-        r = fast_loop.run("105:10,0:4,115:12", 1, True, use_model=False)
+        # learning from the heel strike: the simulated FSR fires 20-40 ms after the simulated contact the
+        # beats are measured against (in the recordings the FSR is the reference and falls on the heel strike)
+        r = fast_loop.run("105:10,0:4,115:12", 1, True, use_model=False, learn_from="HS")
         standing = (r.beat_t > 11.5) & (r.beat_t < 14.0)
         self.assertFalse(standing.any())  # no beats while standing
         after = r.asynchrony_ms[r.with_music & (r.strike_t > 14.0)]
@@ -592,6 +594,143 @@ class PredictionScoreTests(unittest.TestCase):
         self.assertEqual((s["right"]["hits"], s["right"]["steps"]), (1, 2))
         self.assertEqual((s["left"]["hits"], s["left"]["steps"]), (0, 1))
         self.assertAlmostEqual(s["both"]["percent"], 33.3)
+
+
+def _tempo_tracker(last_strike=10.0, steps=(0.50, 0.52), count=7):
+    """What PredictedTempo reads of a StrikeTracker: the predictor and an identity clock."""
+    predictor = SimpleNamespace(last_strike=(LEFT, last_strike), recent_steps=list(steps), strike_count=count)
+    clock = SimpleNamespace(ready=True, to_pc=lambda t: t)
+    return SimpleNamespace(predictor=predictor, stream=SimpleNamespace(clock=clock))
+
+
+class PredictedTempoTests(unittest.TestCase):
+    def test_reads_at_each_percent_once_per_step(self):
+        from utils.engine.predicted_tempo import PredictedTempo
+        tempo = PredictedTempo(pct=(50, 80))
+        for i, t in enumerate(np.arange(8.0, 10.01, 0.5)):  # FSR steps of 0.5 s start the filter
+            tempo.on_step(t, RIGHT if i % 2 else LEFT)
+        tracker = _tempo_tracker(last_strike=10.0, steps=(0.50, 0.52))  # expected step 0.51 s
+        near = SimpleNamespace(method="B8", pc_t=10.50, sigma_s=0.02)
+        self.assertIsNone(tempo.update(10.20, tracker, near))  # before 50%
+        self.assertIsNotNone(tempo.update(10.26, tracker, near))  # at 50%
+        self.assertIsNone(tempo.update(10.30, tracker, near))  # once per %
+        self.assertIsNotNone(tempo.update(10.41, tracker, near))  # at 80%
+        self.assertEqual(tempo.readings, 2)
+
+    def test_no_reading_without_a_walking_prediction(self):
+        from utils.engine.predicted_tempo import PredictedTempo
+        tempo = PredictedTempo(pct=80)
+        tracker = _tempo_tracker()
+        self.assertIsNone(tempo.update(10.41, tracker, SimpleNamespace(method="B8", pc_t=10.5, sigma_s=0.02)))  # filter not started
+        for i, t in enumerate(np.arange(8.0, 10.01, 0.5)):
+            tempo.on_step(t, RIGHT if i % 2 else LEFT)
+        tracker.predictor.strike_count += 1
+        self.assertIsNone(tempo.update(10.41, tracker, None))
+        tracker.predictor.strike_count += 1
+        self.assertIsNone(tempo.update(10.41, tracker, SimpleNamespace(method="B8", pc_t=11.8, sigma_s=0.02)))  # not walking
+
+    def test_filter_follows_the_steps_and_gates_a_double_step(self):
+        from utils.engine.predicted_tempo import StepKalman
+        kf = StepKalman()
+        for i in range(10):
+            kf.on_step(0.55 if i % 2 else 0.53, RIGHT if i % 2 else LEFT)  # left/right steps differ by 20 ms
+        self.assertAlmostEqual(kf.x, 0.54, delta=0.005)  # the offset cancels: the mean step
+        before = kf.x
+        kf.on_step(0.31, RIGHT)  # a double step (half a step): rejected
+        self.assertAlmostEqual(kf.x, before, delta=0.002)
+        for foot in (LEFT, RIGHT, LEFT, RIGHT):
+            kf.on_step(0.45, foot)  # a real, sudden pace change: taken after the rejections
+        self.assertAlmostEqual(kf.x, 0.45, delta=0.03)
+        self.assertIsNone(kf.on_step(1.6, LEFT))  # a stop: the filter restarts
+        self.assertIsNone(kf.x)
+
+    def test_strikes_and_the_prediction_both_move_the_tempo(self):
+        from utils.engine.predicted_tempo import PredictedTempo
+        tempo = PredictedTempo(pct=80)
+        self.assertIsNone(tempo.on_step(9.0, LEFT))  # the first strike: no step yet
+        bpm = None
+        for i, t in enumerate(np.arange(9.5, 12.0, 0.5)):
+            bpm = tempo.on_step(t, RIGHT if i % 2 == 0 else LEFT)
+        self.assertAlmostEqual(bpm, 120.0, delta=0.5)  # 0.5 s steps
+        tracker = _tempo_tracker(last_strike=11.5, steps=(0.50, 0.50), count=9)
+        faster = tempo.update(11.91, tracker, SimpleNamespace(method="B8", pc_t=11.94, sigma_s=0.02))  # predicted step 0.44 s
+        self.assertGreater(faster, bpm)  # the tempo moves up before the foot lands
+
+    def test_imu_steps_only_while_the_fsr_is_silent(self):
+        from utils.engine.predicted_tempo import PredictedTempo
+        tempo = PredictedTempo(pct=80)
+        for i, t in enumerate(np.arange(0.0, 3.01, 0.5)):
+            tempo.on_step(t, RIGHT if i % 2 else LEFT)
+        tempo.on_imu_strike(LEFT, 3.0)
+        tempo.on_imu_strike(RIGHT, 3.45)  # FSR still coming: ignored
+        self.assertIsNone(tempo._pending)
+        for i, t in enumerate(np.arange(6.0, 8.01, 0.45)):  # FSR silent since 3.0 s: the IMU steps take over
+            tempo.on_imu_strike(RIGHT if i % 2 else LEFT, t)
+        self.assertAlmostEqual(tempo._pending, 60.0 / 0.45, delta=4.0)
+
+    def test_the_engine_sets_the_target_when_it_is_read(self):
+        import utils.engine.BPM_estimation as engine_module
+        from utils.engine.predicted_tempo import PredictedTempo
+        player = SimpleNamespace(walkingBPM=110.0, songBPM=110.0, set_BPM=lambda b: None, get_beat_now=lambda: 0.0)
+        logger = SimpleNamespace(log=lambda *a, **k: None, log_data=lambda *a, **k: None)
+        engine = engine_module.BPM_estimation(player, logger, initial_mode="dynamic")
+        engine.register_step(100.0)
+        mode = engine._get_active_mode()
+        now = time.perf_counter()
+        tracker = _tempo_tracker(last_strike=now - 0.45)  # 80% of the expected 0.51 s has passed
+        engine.phase_aligner = SimpleNamespace(enabled=False, update=lambda base: 0.0, tracker=tracker,
+                                               last_strike=SimpleNamespace(method="B8", pc_t=now + 0.05, sigma_s=0.02))
+        engine.update_bpm()
+        self.assertAlmostEqual(mode.last_step_bpm, 100.0)  # option off: the step's BPM stays the target
+        engine.predicted_tempo = tempo = PredictedTempo(pct=80)
+        for i, t in enumerate(np.arange(0.0, 2.01, 0.5)):  # FSR steps of 0.5 s: 120 BPM
+            tempo.on_step(t, RIGHT if i % 2 else LEFT)
+        engine.update_bpm()
+        self.assertGreater(mode.last_step_bpm, 115.0)  # the filter's tempo, read before the strike
+        engine.register_step(100.0)
+        self.assertAlmostEqual(mode.last_step_bpm, 100.0)  # the real strike sets it as main.py gives it
+
+
+class FootPathTests(unittest.TestCase):
+    def test_rows_carry_over_and_fit_at_once(self):
+        import tempfile
+        p = StrikePredictor(background_fit=False)
+        X = np.random.default_rng(0).random((250, len(sp.PATH_FEATURES)))
+        p.load_path_rows({"B8": (X, X[:, 0] * 0.3), "B8E": (X, 0.25 + X[:, 0] * 0.25)})
+        f = Path(tempfile.mkdtemp()) / "rows.npz"
+        p.save_path_file(f, "2026-12-10T22:13:12")
+        q = StrikePredictor(background_fit=False)
+        self.assertEqual(q.load_path_file(f, "2026-12-10T22:13:12"), 500)
+        self.assertIsNotNone(q._paths["B8"].model)  # predicts from the first step
+        self.assertEqual(StrikePredictor().load_path_file(f, "2026-12-20T10:00:00"), 0)  # another calibration walk
+        self.assertEqual(StrikePredictor().load_path_file(f.with_name("none.npz"), ""), 0)
+
+    def test_tracker_learns_from_the_fsr_and_from_the_imu_when_it_is_silent(self):
+        from utils.engine.strike_tracking import StrikeTracker
+        from utils.hardware.sensor_stream import SensorStream
+        tracker = StrikeTracker(SensorStream(), learn_from="FSR")
+        taught = []
+        tracker.predictor.on_strike = lambda foot, t: taught.append((foot, t))
+        tracker.on_step(SimpleNamespace(foot=RIGHT, sender_s=10.0))
+        self.assertEqual(taught, [(RIGHT, 10.0)])
+        self.assertFalse(tracker._fsr_silent(RIGHT, 11.0))
+        self.assertTrue(tracker._fsr_silent(RIGHT, 13.0))
+        self.assertTrue(tracker._fsr_silent(LEFT, 11.0))
+
+
+class PredictionTimingTests(unittest.TestCase):
+    def test_the_moment_is_causal_and_a_late_moment_is_a_miss(self):
+        import pandas as pd
+        from utils.analysis.prediction_timing import curve
+        s = np.array([0.0, 0.5, 1.0, 1.5, 1.9])  # the last step comes 0.1 s early
+        feet = np.array([RIGHT, LEFT, RIGHT, LEFT, RIGHT])
+        P = pd.DataFrame({"now": [1.55, 1.80], "foot": [RIGHT, RIGHT], "pred": [2.0, 1.91], "method": ["B0", "B8"]})
+        c = curve(s, feet, P, 2)
+        c = c[c["k"] == 4].set_index("pct")
+        self.assertAlmostEqual(c.loc[20, "err_s"], 0.1)  # at 1.6: the rhythm guess, 100 ms late
+        self.assertAlmostEqual(c.loc[60, "err_s"], 0.01)  # at 1.8: the B8 guess
+        self.assertTrue(np.isnan(c.loc[85, "err_s"]))  # 1.925 is after the strike: a miss
+        self.assertAlmostEqual(c.loc[0, "fsr_err_s"], 0.1)  # FSR only: last strike + 0.5 s
 
 
 if __name__ == "__main__":

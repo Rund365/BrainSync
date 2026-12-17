@@ -55,6 +55,8 @@ DEFAULT_UPDATE_STRIDE = 1     # Line 7: int updateStride = 1
 
 # Beat alignment (IMU firmware): GUI label -> main.py --phase-align value
 PHASE_ALIGN_CHOICES = {"Auto": "auto", "On": "on", "Off": "off"}
+# Tempo from the strike prediction: GUI label -> main.py --tempo-at-pct value (None = not passed)
+PREDICTED_TEMPO_CHOICES = {"Off": None, "On": "50,65,80"}
 DEFAULT_LATENCY_MS = 30  # main.py's default until the sound delay is measured
 DEFAULT_START_STEPS = 10  # steps (with the IMUs calibrated) before the music starts, as in PhaseSettings
 USER_SETTINGS_FILE = "user_settings.json"  # in server/, remembered between runs (not in git)
@@ -550,6 +552,17 @@ class GuiApp:
         align_combo.bind("<<ComboboxSelected>>", self._save_user_settings)
         ttk.Button(align_row, text="i", style="Help.TButton", width=2,
                    command=self.show_alignment_help).pack(side="left", padx=5)
+
+        tempo_row = ttk.Frame(sidebar, style="Card.TFrame")
+        tempo_row.pack(fill="x", pady=(0, 6))
+        ttk.Label(tempo_row, text="Tempo from prediction:", style="CardLabel.TLabel",
+                  font=("Segoe UI", 9)).pack(side="left", padx=(0, 5))
+        saved_tempo = self.user_settings.get("predicted_tempo", "Off")
+        self.predicted_tempo_var = tk.StringVar(value=saved_tempo if saved_tempo in PREDICTED_TEMPO_CHOICES else "Off")
+        tempo_combo = ttk.Combobox(tempo_row, textvariable=self.predicted_tempo_var, state="readonly", width=5,
+                                   values=list(PREDICTED_TEMPO_CHOICES))
+        tempo_combo.pack(side="left")
+        tempo_combo.bind("<<ComboboxSelected>>", self._save_user_settings)
 
         latency_row = ttk.Frame(sidebar, style="Card.TFrame")
         latency_row.pack(fill="x", pady=(0, 6))
@@ -1189,6 +1202,7 @@ class GuiApp:
 
     def _save_user_settings(self, *_):
         self.user_settings["phase_align"] = self.phase_align_var.get()
+        self.user_settings["predicted_tempo"] = self.predicted_tempo_var.get()
         steps = self._get_start_steps()
         if steps is None:
             self.start_steps_var.set(str(self.user_settings.get("start_steps", DEFAULT_START_STEPS)))
@@ -1226,6 +1240,9 @@ class GuiApp:
             "after 20 steps, the music starts anyway without it. 0 = start right away.\n\n"
             "Sound delay: the time from sending a MIDI note to hearing it. Measure it once with\n"
             "'Measure sound delay' (microphone next to the speaker); it is used for every session.\n\n"
+            "Tempo from prediction (Dynamic and Hybrid): On = the tempo also moves during the step,\n"
+            "from the predicted foot strike read at 50, 65 and 80% of the step (Kalman filter).\n"
+            "Off = the tempo follows the average of the last steps, as before.\n\n"
             "With the old firmware (no IMUs) alignment is always off."))
 
     def measure_latency(self):
@@ -1462,6 +1479,7 @@ class GuiApp:
             startup_mode=startup_mode,
             walk_steps=walk_steps,
             phase_align=PHASE_ALIGN_CHOICES.get(self.phase_align_var.get(), "auto"),
+            tempo_at_pct=PREDICTED_TEMPO_CHOICES.get(self.predicted_tempo_var.get()),
             latency_ms=self._get_latency_ms(),
             start_steps=self._get_start_steps(),
             calibration_walk=getattr(self, "_calibration_walk", False),
@@ -1472,6 +1490,7 @@ class GuiApp:
         self.btn_start.configure(state="disabled"); self.btn_stop.configure(state="normal")
         self._set_led(self.led_run, True, self.P["warning"])
         self.log(f"Session running on {port} (beat alignment {self.phase_align_var.get()}, "
+                 f"tempo from prediction {self.predicted_tempo_var.get()}, "
                  f"sound delay {self._get_latency_ms() or DEFAULT_LATENCY_MS:g} ms)")
 
     def refresh_ports(self):

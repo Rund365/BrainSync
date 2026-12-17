@@ -76,8 +76,10 @@ def session_calibration(folder: Path, path: Path | None) -> dict | None:
     return None
 
 
-def score_session(folder: Path, foot: int, use: set, latency: bool = True,
-                  calibration: dict | None = None, learn_from: str = LEARN_FROM, aim: str = AIM) -> pd.DataFrame:
+def replay_predictions(folder: Path, use: set, latency: bool = True, calibration: dict | None = None,
+                       learn_from: str = LEARN_FROM, aim: str = AIM) -> pd.DataFrame:
+    """Every prediction the replayed predictor makes: columns now (when it could be used, sender
+    clock), foot, pred (predicted strike, sender clock), method."""
     mounting, up = mounting_from(calibration), up_from(calibration)
     imu = pd.read_csv(folder / "imu_data.csv")
     strikes = pd.read_csv(folder / "strikes.csv")
@@ -117,8 +119,14 @@ def score_session(folder: Path, foot: int, use: set, latency: bool = True,
         if p is not None:
             shift = (feet[p.foot].fsr_delay_s or 0.0) if aim == "fsr" else 0.0
             preds.append((now[i], p.foot, p.sender_s + shift, p.method))
-    P = pd.DataFrame(preds, columns=["now", "foot", "pred", "method"])
-    actual = np.sort(strikes.loc[strikes["foot"] == foot, "sender_t_us"].to_numpy() / 1e6)
+    return pd.DataFrame(preds, columns=["now", "foot", "pred", "method"])
+
+
+def score_session(folder: Path, foot: int, use: set, latency: bool = True,
+                  calibration: dict | None = None, learn_from: str = LEARN_FROM, aim: str = AIM) -> pd.DataFrame:
+    P = replay_predictions(folder, use, latency, calibration, learn_from, aim)
+    strikes = pd.read_csv(folder / "strikes.csv")
+    actual =np.sort(strikes.loc[strikes["foot"] == foot, "sender_t_us"].to_numpy() / 1e6)
     rows = []
     mine = P[P["foot"] == foot]
     for s in actual:

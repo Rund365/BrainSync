@@ -1,0 +1,10 @@
+,today,final
+"80 ms ahead, within ±30 ms (%)",86.13,93.36
+"80 ms ahead, all strikes, nothing dropped (%)",80.95,90.5
+"step-pair tempo within ±2 BPM, read at 50% (%)",47.13,64.29
+"step-pair tempo within ±2 BPM, read at 65% (%)",60.59,66.6
+"step-pair tempo within ±2 BPM, read at 80% (%)",75.51,82.31
+music vs walking pace (BPM),1.88,1.78
+music within ±2 BPM of the pace (%),64.98,65.85
+tempo error per step (BPM),4.28,3.76
+"new pace reached, median (s)",3.76,3.1

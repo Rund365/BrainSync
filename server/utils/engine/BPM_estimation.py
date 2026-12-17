@@ -88,6 +88,7 @@ class BPM_estimation:
         self.base_bpm = player.walkingBPM
         self.phase_aligner = None  # PhaseAligner, set by main when the IMU pipeline runs
         self.phase_delta = 0.0
+        self.predicted_tempo = None  # PredictedTempo (engine/predicted_tempo.py), set by main with --tempo-at-pct
         self._sent_bpm = player.walkingBPM
         # Smooth tempo (phase alignment on): (beat index, previous beat's tempo, start time, base at start)
         self._beat_ref = (None, player.walkingBPM, 0.0, player.walkingBPM)
@@ -300,6 +301,10 @@ class BPM_estimation:
             self._ramped_base = None
             self.phase_delta = self.phase_aligner.update(self.base_bpm) if self.phase_aligner else 0.0
             bpm = self.base_bpm * (1.0 + self.phase_delta)
+        if self.predicted_tempo is not None and aligner is not None:  # after the prediction was refreshed
+            predicted = self.predicted_tempo.update(time.perf_counter(), aligner.tracker, aligner.last_strike)
+            if predicted is not None and hasattr(mode, "last_step_bpm"):
+                mode.last_step_bpm = predicted  # this step's tempo, before the foot lands (--tempo-at-pct)
 
         # Apply
         self.target_bpm = target

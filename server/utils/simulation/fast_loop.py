@@ -116,7 +116,8 @@ class LoopResult:
 def run(scenario: str, seed: int | None, enabled: bool, start_bpm: float = 110.0,
         settings: phase_module.PhaseSettings | None = None,
         alpha_up: float | None = None, alpha_down: float | None = None,
-        realistic: bool = True, window: int = 3, use_model: bool = True) -> LoopResult:
+        realistic: bool = True, window: int = 3, use_model: bool = True,
+        learn_from: str | None = None) -> LoopResult:
     clock = ManualClock()
     fake_time = types.SimpleNamespace(perf_counter=clock, time=clock)
     saved = phase_module.time, bpm_estimation_module.time
@@ -141,7 +142,7 @@ def run(scenario: str, seed: int | None, enabled: bool, start_bpm: float = 110.0
         if alpha_down is not None:
             engine.set_smoothing_alpha_down(alpha_down)
         stream = SensorStream()
-        tracker = StrikeTracker(stream)
+        tracker = StrikeTracker(stream, **({"learn_from": learn_from} if learn_from else {}))
         aligner = phase_module.PhaseAligner(player, tracker, settings, enabled=enabled)
         engine.phase_aligner = aligner
         if not (enabled and aligner.settings.start_on_step):

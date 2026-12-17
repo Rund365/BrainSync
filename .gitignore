@@ -21,3 +21,5 @@ server/sim_logs/
 server/user_settings.json
 # IMU calibration of the current mounting (utils/analysis/calibrate_imus.py)
 server/imu_calibration.json
+# Foot-path rows carried between sessions (strike_predictor.py), per mounting like the calibration
+server/foot_path_rows.npz

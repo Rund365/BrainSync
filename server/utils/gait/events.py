@@ -36,13 +36,9 @@ IMU only (the FSR is not an input):
   TOP   the vertical speed turns from up to down: the foot's highest point.
 These work with or without a forward swing. All are reported live.
 
-Two events of Zank, Nescher, Kunz, "Robust Prediction of Auditory Step Feedback for Forward Walking",
-VRST 2013 (their Fig. 3, events 1 and 3), for the strike predictor's B6:
-  SW    the pitch rate crosses zero and the swing starts (the moment TO is reported)
-  UP    in that swing, after the forward acceleration has crossed zero going negative, the upward
-        acceleration (along the calibrated "up", gravity removed) crosses zero going negative.
-        Both accelerations are smoothed like the pitch rate (prediction_comparison.py, same rules).
-  SE    the pitch rate crosses zero again and the swing ends (their event 4), for B7
+The forward acceleration (forward = the calibrated "up" x the pitch axis) is smoothed like the pitch
+rate; it is a foot-path input ("af").
+(Zank et al.'s SW / UP / SE events, VRST 2013, fed the predictor's B6 / B7, removed in 2026-12.)
 
 Foot path (path(), for the strike predictor's B8): the vertical speed and height of the IMU,
 integrated from the vertical acceleration and set back to zero whenever the foot is flat (Sabatini's
@@ -94,9 +90,9 @@ STANCE, PUSH_OFF, SWING, LANDING = "stance", "push_off", "swing", "landing"
 @dataclass
 class GaitEvent:
     foot: int
-    kind: str  # "HO", "TO", "MS", "HS" (Sabatini), "LAND", "RISE", "FALL", "TOP", "SW", "UP" or "SE" (Zank)
+    kind: str  # "HO", "TO", "MS", "HS" (Sabatini), "LAND", "RISE", "FALL" or "TOP"
     sender_s: float
-    value_dps: float  # °/s for Sabatini's events, SW and SE, m/s² jump for LAND, m/s for RISE / TOP, m/s² for UP
+    value_dps: float  # °/s for Sabatini's events, m/s² jump for LAND, m/s for RISE / TOP
 
 
 class FootTracker:
@@ -123,8 +119,7 @@ class FootTracker:
         self._vz = self._vz_max = 0.0
         self._rising = False
         self._swung = True  # a mid-swing since the last landing
-        self._zank_acc = None  # smoothed (forward, upward) acceleration
-        self._zank_step = 0  # in this swing: 1 = SW seen, 2 = forward acceleration crossed zero, 3 = UP sent
+        self._af = None  # smoothed forward acceleration
         self._path = None  # foot path since the last flat moment: [t left flat, vz, h, h max, t of h max]
         self._path_now = None  # the latest path features (path())
 
@@ -149,7 +144,7 @@ class FootTracker:
         w = self.calib.pitch_rate(gyr)
         self._filtered = w if self._filtered is None else self._filtered + FILTER_ALPHA * (w - self._filtered)
         sabatini = self._detect(t, self._filtered)
-        sabatini += self._zank(t, np.asarray(acc, float))
+        self._smooth(np.asarray(acc, float))
         if any(e.kind == "MS" for e in sabatini):
             self._swung = True
         self._follow_path(t, acc, w)
@@ -173,7 +168,7 @@ class FootTracker:
         self._path_now = {"t": t, "h": p[2], "vz": p[1], "av": av, "hmax": p[3], "since_top": t - p[4],
                           "since_flat": t - p[0], "ttc": p[2] / max(-p[1], 0.02), "w": w,
                           "tilt": 0.0 if tilt is None else tilt, "an": float(np.linalg.norm(acc)),
-                          "af": self._zank_acc[0] if self._zank_acc else 0.0}
+                          "af": self._af or 0.0}
 
     def path(self) -> dict | None:
         """The foot path now (m, m/s, m/s², s; pitch rate w in dps, tilt from flat in degrees, size of
@@ -250,25 +245,14 @@ class FootTracker:
             return [GaitEvent(self.foot, "TOP", t, self._vz_max)]
         return []
 
-    def _zank(self, t: float, acc: np.ndarray) -> list:
-        """Zank's UP event (module docstring). Needs "up"; forward = up x pitch axis."""
+    def _smooth(self, acc: np.ndarray):
+        """The forward acceleration, smoothed like the pitch rate. Needs "up"."""
         up = self.calib.up
         if up is None:
-            return []
+            return
         forward = np.cross(up, self.calib.sign * self.calib.axis)
-        now = (float(acc @ forward) / float(np.linalg.norm(forward)), float(acc @ up) - G)
-        prev = self._zank_acc
-        if prev is not None:
-            now = tuple(p + FILTER_ALPHA * (n - p) for p, n in zip(prev, now))
-        self._zank_acc = now
-        if prev is None or self.state != SWING or self._zank_step == 0:
-            return []
-        if self._zank_step == 1 and prev[0] > 0 >= now[0]:
-            self._zank_step = 2
-        if self._zank_step == 2 and prev[1] > 0 >= now[1]:
-            self._zank_step = 3
-            return [GaitEvent(self.foot, "UP", t, now[1])]
-        return []
+        now = float(acc @ forward) / float(np.linalg.norm(forward))
+        self._af = now if self._af is None else self._af + FILTER_ALPHA * (now - self._af)
 
     def _enter(self, state: str, t: float):
         self.state = state
@@ -292,8 +276,6 @@ class FootTracker:
             elif w > 0:  # the swing pulse has started
                 value, t_to = self._extreme
                 self._enter(SWING, t_to)
-                events.append(GaitEvent(self.foot, "SW", t, w))
-                self._zank_step = 1
                 if value < 0:  # no negative peak = the push-off was missed: no TO
                     return events + [GaitEvent(self.foot, "TO", t_to, value)]
 
@@ -304,11 +286,9 @@ class FootTracker:
                 value, t_ms = self._extreme
                 sent = self._ms_sent
                 self._enter(LANDING, t_ms)
-                end = [GaitEvent(self.foot, "SE", t, w)] if self._zank_step else []
-                self._zank_step = 0
                 if value > 0 and not sent:
-                    return [GaitEvent(self.foot, "MS", t_ms, value)] + end
-                return end
+                    return [GaitEvent(self.foot, "MS", t_ms, value)]
+                return []
             elif not self._ms_sent and self._extreme[0] > 0 and w < MS_REPORT_FRAC * self._extreme[0]:
                 self._ms_sent = True  # past the peak: report now, keep the state until the pulse ends
                 return [GaitEvent(self.foot, "MS", self._extreme[1], self._extreme[0])]

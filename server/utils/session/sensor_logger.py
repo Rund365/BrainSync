@@ -22,7 +22,10 @@ COLUMNS = {
     "phase_errors": ["strike_number", "foot", "contact_pc_t", "beat_index", "beat_pc_t", "error_ms", "bias_ms"],
     # Music started on the step / paused while standing (phase alignment on)
     "transport": ["pc_t", "event", "beat_index", "bpm", "beat_pc_t"],
+    # This step's tempo from the strike prediction, read before the foot lands (--tempo-at-pct)
+    "predicted_tempo": ["pc_t", "strike_count", "last_strike_pc_t", "predicted_strike_pc_t", "bpm"],
 }
+ON_FIRST_ROW = {"predicted_tempo"}  # files made only when the session writes to them
 FLUSH_EVERY_S = 0.1
 
 
@@ -32,12 +35,16 @@ class SensorLogger:
         self._files = {}
         self._writers = {}
         self._rows = {name: [] for name in COLUMNS}
-        for name, header in COLUMNS.items():
-            f = open(self.dir / f"{name}.csv", "w", newline="", encoding="utf-8")
-            self._files[name] = f
-            self._writers[name] = csv.writer(f)
-            self._writers[name].writerow(header)
+        for name in COLUMNS:
+            if name not in ON_FIRST_ROW:
+                self._open(name)
         self._last_flush = time.perf_counter()
+
+    def _open(self, name: str):
+        f = open(self.dir / f"{name}.csv", "w", newline="", encoding="utf-8")
+        self._files[name] = f
+        self._writers[name] = csv.writer(f)
+        self._writers[name].writerow(COLUMNS[name])
 
     def row(self, name: str, values: list):
         self._rows[name].append(values)
@@ -49,6 +56,8 @@ class SensorLogger:
     def flush(self):
         for name, rows in self._rows.items():
             if rows:
+                if name not in self._writers:
+                    self._open(name)
                 self._writers[name].writerows(rows)
                 self._files[name].flush()
                 rows.clear()

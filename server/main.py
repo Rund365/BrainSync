@@ -19,8 +19,10 @@ from utils.hardware.midi_player import MidiBeatSync, NullOutput
 from utils.hardware.sensor_stream import SensorStream, SerialReader, ImuMsg, StepMsg, LiftMsg, StatusMsg, OtherMsg
 from utils.engine.strike_tracking import StrikeTracker
 from utils.gait.calibration import CALIBRATION_FILE, load_calibration, mounting_from, up_from
+PATH_ROWS_FILE = CALIBRATION_FILE.with_name("foot_path_rows.npz")  # the foot-path model's training rows, kept between sessions
 from utils.engine.phase_controller import PhaseAligner, PhaseSettings
 from utils.engine.sensor_health import SensorHealth
+from utils.engine.predicted_tempo import PredictedTempo
 from utils.session.logger import Logger
 from utils.session.sensor_logger import SensorLogger
 from utils.engine.BPM_estimation import BPM_estimation
@@ -219,6 +221,13 @@ def parse_args() -> argparse.Namespace:
              "auto = on in dynamic and hybrid mode, off in manual and random mode",
     )
     parser.add_argument(
+        "--tempo-at-pct",
+        default=None,
+        help="Set the tempo from the FSR steps and the strike prediction, read at these %% of each step "
+             "(e.g. 50,65,80) before the foot lands, combined by a Kalman filter (engine/predicted_tempo.py, "
+             "chosen on the 10.12 recordings). Default: off, the receiver's average and the LGBM blend as before",
+    )
+    parser.add_argument(
         "--latency-ms",
         type=float,
         default=30.0,
@@ -380,6 +389,10 @@ def _process_line(line_str, arrival, stream, tracker, aligner, sensor_logger, bp
         number, contact_pc = tracker.on_step(msg)
         aligner.on_strike(number, msg.foot, contact_pc)
         bpm, use_model = aligner.step_bpm(bpm)
+        if bpm_estimation.predicted_tempo is not None:  # --tempo-at-pct: the step goes through the filter
+            filtered = bpm_estimation.predicted_tempo.on_step(msg.sender_s, msg.foot)
+            if filtered is not None:
+                bpm, use_model = filtered, False
         sensor_logger.row("strikes", [msg.t_us, f"{arrival:.6f}", msg.seq, msg.foot, msg.interval_ms, msg.fsr_value,
                                       msg.instant_bpm, msg.avg_bpm, number,
                                       "" if contact_pc is None else f"{contact_pc:.6f}"])
@@ -680,6 +693,16 @@ def main(args, status_callback=print, stop_event=None, session_dir_callback=None
     if getattr(args, "walk_first", False):
         aligner.settings.start_on_step = False  # walk-first already started the music
     bpm_estimation.phase_aligner = aligner
+    if not getattr(args, "simulate", None):  # the foot-path model of the earlier sessions (same calibration walk)
+        rows = tracker.predictor.load_path_file(PATH_ROWS_FILE, str((imu_calibration or {}).get("created", "")))
+        if rows:
+            logger.log(f"Foot-path model: {rows} rows from earlier sessions ({PATH_ROWS_FILE.name})")
+    if getattr(args, "tempo_at_pct", None):
+        pcts = tuple(float(v) for v in str(args.tempo_at_pct).split(","))
+        bpm_estimation.predicted_tempo = PredictedTempo(pcts, log=sensor_logger)
+        tracker.on_imu_strike = bpm_estimation.predicted_tempo.on_imu_strike  # the IMU steps if the FSR goes silent
+        logger.log(f"Tempo from the FSR steps and the strike prediction at {pcts} % of each step "
+                   "(Kalman filter, engine/predicted_tempo.py)")
     health = SensorHealth(logger, tracker, stream, protocol)
     s = aligner.settings
     logger.log(f"Phase alignment {phase_align} (output latency {s.latency_s * 1000:.0f} ms, kp {s.kp}, "
@@ -742,9 +765,12 @@ def main(args, status_callback=print, stop_event=None, session_dir_callback=None
     player.stop()
     player.close()
     logger.log(f"Link: {stream.stats.summary()}")
+    if not getattr(args, "simulate", None) and not calibration_walk:
+        tracker.predictor.save_path_file(PATH_ROWS_FILE, str((imu_calibration or {}).get("created", "")))  # for the next session
     sensor_logger.close(meta={
         "strike_tracking": tracker.state(),
         "phase_alignment": aligner.state(),
+        "predicted_tempo": bpm_estimation.predicted_tempo.state() if bpm_estimation.predicted_tempo else None,
         "link": stream.stats.summary(),
         "receiver_protocol": protocol,
         "sensor_health": health.state(),
