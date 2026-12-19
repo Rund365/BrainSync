@@ -73,9 +73,30 @@ the median step on 10.12 (540 ms); everything scales with the pace.
   the predicted step at 40, 50, 65 and 80 % of each step, weighted by how sure the prediction is.
 - 40 % is the earliest point where the prediction knows more than the rhythm (before that the foot
   has lifted, but its swing does not show yet how long the step will be).
-- The music glides to the filter's tempo (it never jumps).
 - With the switch off, the tempo is the receiver's average of the last steps, blended with the
   LightGBM tempo model of BrainSync 1.0.
+
+### How the music's tempo goes up and down
+From a step to the sound, in order:
+1. **A new value for your pace** comes in: an FSR step, or a reading of the prediction at
+   40 / 50 / 65 / 80 % of the step. The Kalman filter updates its step time
+   (`predicted_tempo.py`); 60 / step time is the **target tempo**. A step that is far off (a
+   missed or double step) is ignored, unless three in a row agree (then the pace really changed).
+2. **The mode** (`Modes/dynamic_mode.py`) takes the target. If no step comes for longer than a step,
+   the target is lowered to 60 / (time since the last step): when you stop, the music slows down.
+3. **The music glides to the target, it never jumps** (`Modes/base_mode.py`, every pass of the main
+   loop): each second it covers a share of the remaining gap:
+   - **going up:** time constant 0.4 s (`smoothing_alpha_up` 0.1 × 25 per second), faster again when
+     the target is more than 5 BPM above (up to 4×);
+   - **going down:** time constant 0.8 s (`smoothing_alpha_down` 0.05 × 25), so slowing down takes
+     about twice as long;
+   - in the GUI: "Climbing" (up) and "Cascading" (down).
+4. **The player** (`hardware/midi_player.py`) changes its beat clock to the new tempo without a jump
+   and plays the song's notes on its beats, in its own thread.
+
+Faster glides were tried on all the walks (0.1/0.1 up to 0.4/0.2): the music reacts sooner (halfway to
+a new pace 2.2 → 1.2-1.9 s) but overshoots and follows single steps, so it ends further from your pace
+in every case (steady, during changes, and as the GUI measures it). The defaults were kept.
 
 ## 2. Results (10.12 recordings, replayed through the live code)
 
@@ -85,8 +106,23 @@ the median step on 10.12 (540 ms); everything scales with the pace.
 | The same, with no stretch left out | 81 % | 90.9 % | 92.7 % |
 | Within ±30 ms at 40 / 50 / 65 / 80 % of the step | 58 / 57 / 67 / 81 % | 57 / 51 / 63 / 85 % | **70 / 75 / 78 / 89 %** |
 | Step tempo within ±2 BPM, read at 40 / 50 / 65 / 80 % | 54 / 47 / 61 / 76 % | | 62 / 69 / 70 / 84 % |
-| Music vs walking pace, steady walking | 1.88 BPM | 1.88 BPM | 1.79 BPM |
+| Music vs your pace, all walking steps (average gap) | 1.88 BPM | 1.88 BPM | 1.79 BPM |
 | New pace reached after a change | 3.76 s | 3.76 s | 3.52 s (sooner in 23 of 26 changes) |
+
+**The music against your real pace, 10.12, now** (about 1,500 steps; your pace from the FSR):
+
+| | Average gap | Steps within ±2 BPM |
+|---|---|---|
+| All walking steps (pace = median of the 8 steps around each step) | 1.8 BPM | 67 % |
+| Walking at a steady pace | 1.6 BPM | 70 % |
+| While changing pace | 1.9 BPM | 64 % |
+| Against your last 4 steps (what the GUI shows live) | 1.2 BPM | 83 % |
+
+The average gap is how far apart the two tempos are, averaged over the steps; "within ±2 BPM"
+counts the steps where they were at most 2 BPM apart.
+
+After a pace change the music is halfway to the new pace in 2.1 s and settled (within 3 BPM for
+1 s) in 3.5 s; your own steps get there in 1.7 s and 2.7 s.
 
 4 sessions, 1536 strikes; stretches with hardware faults left out. The middle column is the code that
 ran on 10.12 (Rund's saved foot-path model, no learning during the session, the old tempo).
@@ -103,6 +139,15 @@ the point in the step), the parts, and how it was measured:
 
 The limit is the walker: even a tempo taken straight from the steps with no smoothing needs
 2.5-3 s to settle on a new pace, because people change pace over several steps.
+
+### Where each number is computed
+
+| Number | Live (in the app) | From recordings |
+|---|---|---|
+| Prediction within ±30 ms, 80 ms before the landing | `engine/prediction_score.py` (GUI, `meta.json`: `strike_tracking.prediction_score`) | `analysis/replay_live.py`, `analysis/prediction_accuracy_plot.py` |
+| Prediction at N % of the step (Tom's curve) | | `analysis/replay_live.py` with `analysis/prediction_timing.py` |
+| Music vs your pace (last 4 FSR steps) | `engine/tempo_score.py` (GUI, `meta.json`: `tempo_score`, end of `session_log.txt`) | `analysis/step_accuracy_plot.py` |
+| Music vs your pace (8 steps around), pace changes | | `analysis/replay_live.py` |
 
 ## 3. Set up a PC (Windows)
 
@@ -185,7 +230,23 @@ Sessions are saved in `server/logs/<name>/session_<date>_<time>/`: `imu_data.csv
 `replay_live.py` runs recordings through the current code on a fake clock, exactly as the app runs
 them, so a change can be judged on old recordings without walking again.
 
-## 6. Repository
+## 6. Where each part is computed
+
+| What | File (under `server/`) |
+|---|---|
+| Read the serial lines, the sender clock → PC clock | `utils/hardware/sensor_stream.py` |
+| Which way each IMU sits (calibration walk), the gyro zero point | `utils/gait/calibration.py`, `utils/analysis/calibrate_imus.py` |
+| Gait events (heel-off, toe-off, mid-swing, heel strike, lift, top, fall) and the foot's path | `utils/gait/events.py` |
+| FSR and IMU strikes to the predictor, the live prediction score | `utils/engine/strike_tracking.py`, `utils/engine/prediction_score.py` |
+| The prediction of the next landing (B0-B5, B8E, B8, learning) | `utils/prediction_model/strike_predictor.py` |
+| The tempo from the steps and the prediction (Kalman filter) | `utils/engine/predicted_tempo.py` |
+| The target tempo, the glide up and down, the modes | `utils/engine/BPM_estimation.py`, `utils/Modes/` |
+| The music (beat clock, notes) | `utils/hardware/midi_player.py` |
+| The music against your real pace | `utils/engine/tempo_score.py` |
+| The session: wiring all of the above, logging, the rows file | `main.py`, `utils/session/` |
+| The GUI and its link to the engine | `gui_app.py`, `utils/engine/process_manager.py` |
+
+## 7. Repository
 
 ```
 ESP32/                       firmware: sender, receiver, USB-only sender, MAC reader
@@ -215,7 +276,7 @@ Unit Tests/                  hardware test sketches
 midi_files/                  songs
 ```
 
-## 7. Main references
+## 8. Main references
 - Sabatini et al., *IEEE Trans. Biomed. Eng.* 52(3), 2005: gait events from a foot gyro.
 - Kuderle et al., gaitmap, *IEEE OJEMB* 2024: IMU axes from a calibration walk.
 - Ke et al., LightGBM, *NeurIPS* 2017: the foot-path models.

@@ -769,7 +769,17 @@ and when exactly each beat falls (the alignment). They are answered by two separ
   afterwards.
 
 ### 7.2 How fast: the modes
-A mode decides the target tempo. The music then glides towards the target; it never jumps.
+A mode decides the target tempo. The music then glides towards the target; it never jumps
+(`Modes/base_mode.py`, every pass of the main loop): each second it covers a share of the remaining
+gap, with a time constant of 0.4 s going up (`smoothing_alpha_up` 0.1, × 25 per second; up to 4×
+faster when the target is more than 5 BPM above) and 0.8 s going down (`smoothing_alpha_down` 0.05).
+In Dynamic mode, if no step comes, the target is lowered to 60 / (time since the last step), so the
+music slows down when the walker stops. GUI: "Climbing" and "Cascading".
+
+Faster glides (0.1/0.1 up to 0.4/0.2) were replayed on all ten walks of 06.12 and 10.12: the music
+reached half a new pace sooner (2.2 → 1.2-1.9 s), but it followed single steps and overshot, so it
+was further from the walker's pace in every case (steady 1.80 → 1.95-2.16 BPM, during changes 2.17
+→ 2.23-2.35, against the last 4 steps 1.38 → 1.45-1.78). The defaults were kept.
 
 | Mode | Target tempo | Used for |
 |---|---|---|

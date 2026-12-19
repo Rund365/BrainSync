@@ -40,6 +40,10 @@ For Tom, meeting 21.12. All numbers come from the 10.12 recordings replayed thro
    The step-pair row is what the tempo uses. A constant offset between the predictor's strike
    marks and the FSR cancels there, so it isn't flattered by learning from the FSR.
 
+   **The music against the real pace (FSR), final code:** 1.8 BPM apart on average, within ±2 BPM
+   at 67% of the steps (1.6 BPM / 70% at a steady pace, 1.9 BPM / 64% while changing pace; against
+   the last 4 steps, what the GUI shows live: 1.2 BPM / 83%).
+
    The limit is the walker: even the FSR step tempo with no smoothing at all takes 2.5-3 s to
    settle on a new pace, because people change pace over several steps. Knowing every step
    perfectly one whole step early would save about 0.5 s of that.
