@@ -32,6 +32,7 @@ each method's error is recorded to update its weight.
 """
 import threading
 from collections import deque
+from pathlib import Path
 from dataclasses import dataclass, field
 from statistics import median
 
@@ -56,7 +57,12 @@ PATH_FEATURES = ("h", "vz", "av", "hmax", "since_top", "since_flat", "ttc", "w",
 PATH_TRAIN_S = (0.08, 0.30)  # path samples this long before a landing train B8
 PATH_ROWS = 3000  # training samples kept (both feet: ~60 strikes)
 PATH_MIN_ROWS = 200  # B8 starts after this many (~10 strikes)
-PATH_REFIT = 5  # refitted every this many strikes
+PATH_REFIT = 5  # refitted every this many strikes (only with PATH_LIVE_REFIT)
+# B8 is trained once, before the sessions (utils/analysis/train_b8.py), saved to PATH_MODEL_FILE and
+# loaded at start; it is not refitted during a session. Refitting in a thread every PATH_REFIT strikes
+# froze the engine on 2026-12-06 (session 17-27-56). PATH_LIVE_REFIT = True brings the refits back.
+PATH_MODEL_FILE = Path(__file__).resolve().parents[2] / "b8_model.txt"  # server/b8_model.txt
+PATH_LIVE_REFIT = False
 # The regression: "lgbm" (LightGBM, Ke et al., NeurIPS 2017) or "ridge" (quadratic ridge, numpy
 # only). Replayed on 2026-12-06 (both sessions, both feet), LightGBM put 58 % of the predictions
 # made 250-80 ms ahead and 66 % of those 80 ms ahead within ±30 ms of the FSR, the ridge 57 / 55 %
@@ -109,9 +115,11 @@ def other(foot: int) -> int:
 
 
 class StrikePredictor:
-    def __init__(self, background_fit: bool = True):
-        """background_fit: refit B8 in a thread, so the live loop never waits for it (a replay
-        fits in line, to give the same result every time)."""
+    def __init__(self, background_fit: bool = True, path_model_file: Path | None = PATH_MODEL_FILE):
+        """background_fit: with PATH_LIVE_REFIT, refit B8 in a thread, so the live loop never waits
+        for it (a replay fits in line, to give the same result every time).
+        path_model_file: the B8 model trained before the sessions (train_b8.py); None = no B8 model
+        (train_b8.py collects its training rows that way)."""
         self.background_fit = background_fit
         self._fitting = False
         self.step_times = {f: deque(maxlen=HISTORY) for f in (RIGHT, LEFT)}  # step ending on foot f
@@ -133,7 +141,7 @@ class StrikePredictor:
         self._path_swing = {f: deque(maxlen=60) for f in (RIGHT, LEFT)}  # (t, features) of the current swing
         self._path_now = {f: None for f in (RIGHT, LEFT)}
         self._path_X, self._path_y = deque(maxlen=PATH_ROWS), deque(maxlen=PATH_ROWS)
-        self._path_model = None  # features -> time left (s)
+        self._path_model, self.path_model_info = load_path_model(path_model_file)  # features -> time left (s)
         self._path_strikes = 0
         self._made = deque(maxlen=256)  # (now, foot, {method: estimate}) for the coming strike, for scoring
 
@@ -259,7 +267,7 @@ class StrikePredictor:
                 self._path_y.append(sender_s - t)
         self._path_swing[foot].clear()
         self._path_strikes += 1
-        if self._path_strikes % PATH_REFIT == 0 and len(self._path_y) >= PATH_MIN_ROWS and not self._fitting:
+        if PATH_LIVE_REFIT and self._path_strikes % PATH_REFIT == 0 and len(self._path_y) >= PATH_MIN_ROWS and not self._fitting:
             X, y = np.array(self._path_X), np.array(self._path_y)
             if self.background_fit:
                 self._fitting = True
@@ -378,7 +386,22 @@ class StrikePredictor:
             "top_delay_ms": {"right": med(self.top_delay[RIGHT]), "left": med(self.top_delay[LEFT])},
             "fall_delay_ms": {"right": med(self.fall_delay[RIGHT]), "left": med(self.fall_delay[LEFT])},
             "sigma_ms": {m: round(self.sigma(m) * 1000, 1) for m in PRIOR_SIGMA_S},
+            "b8_model": self.path_model_info,
         }
+
+
+def load_path_model(path: Path | None):
+    """The B8 model saved by train_b8.py -> (features -> time left, info for meta.json), or (None, why)."""
+    if path is None:
+        return None, None
+    path = Path(path)
+    if not path.exists():
+        return None, f"no B8 model ({path.name} missing: run utils/analysis/train_b8.py)"
+    import lightgbm
+    booster = lightgbm.Booster(model_file=str(path))
+    if booster.feature_name() != list(PATH_FEATURES):
+        return None, f"B8 model {path.name} ignored: trained on other inputs ({booster.feature_name()})"
+    return (lambda x: float(booster.predict(x[None, :], num_threads=1)[0])), path.name
 
 
 def _path_x(foot: int, path: dict) -> list:

@@ -18,7 +18,7 @@ int stepCounter = 0;
 float lastCalculatedBPM = 0.0;
 
 // Sender MAC (ESP32 on foot sensors).
-uint8_t senderMac[] = {0xfc, 0xb4, 0x67, 0xf4, 0x5f, 0x68};
+uint8_t senderMac[] = {0xf4, 0x65, 0x0b, 0x55, 0xbf, 0x08};  // sender ESP32, Tom's new hardware (read 06.12)
 
 // ---------------- CIRCULAR BUFFER CLASS ----------------
 #define MAX_WINDOW_SIZE 20

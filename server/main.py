@@ -11,6 +11,7 @@ Usage:
     python main.py [midi_path] [--manual] [--bpm N] [--serial-port COMX]
 """
 import sys
+import json
 import time
 import argparse
 import threading
@@ -388,6 +389,23 @@ def _process_line(line_str, arrival, stream, tracker, aligner, sensor_logger, bp
     bpm_estimation.register_step(bpm, instant_bpm, use_model=use_model)
     logger.log_data(event_epoch, player.walkingBPM, bpm, step_event=True, instant_bpm=instant_bpm)
     logger.log(f"Processed: BPM={bpm:.2f}")
+    if isinstance(msg, StepMsg):
+        _send_score(tracker, logger, event_epoch)
+
+
+def _send_score(tracker, logger, event_epoch):
+    """The live prediction score after this FSR step (prediction_score.py), for the GUI's accuracy
+    panel: SCORE_PACKET:{json}, read by process_manager.py like DATA_PACKET."""
+    last = tracker.score.last
+    if last is None:
+        return
+    s = tracker.score.summary()
+    packet = {"t": logger._elapsed_str(event_epoch), "foot": last["foot"], "strike_s": round(last["strike_s"], 4),
+              "err": last["error_ms"], "hit": last["hit"], "both": s["both"]["percent"],
+              "right": s["right"]["percent"], "left": s["left"]["percent"], "recent": s["recent_percent"],
+              "lead_ms": s["lead_ms"], "tol_ms": s["tolerance_ms"]}
+    print(f"SCORE_PACKET:{json.dumps(packet)}")
+    sys.stdout.flush()
 
 
 def _on_receiver_answer(msg, line_str, bpm_estimation, logger):

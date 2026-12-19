@@ -1,0 +1,281 @@
+Session log started at 2026-12-10_22-47-43 (t=0.000)
+[00:00:00.000] DEBUG: Attempting to initialize MidiBeatSync...
+[00:00:00.000] DEBUG: MidiBeatSync initialized successfully.
+[00:00:00.000] Starting in DYNAMIC MODE
+[00:00:00.000] Run type: dynamic
+[00:00:00.000] Prediction model enabled: lgbm_model.joblib
+[00:00:00.000] Mode Activated: DynamicMode
+[00:00:00.000] Session started
+[00:00:00.000] DEBUG: Attempting to open serial port COM5...
+[00:00:00.000] Receiver on COM5 at 921600 baud
+[00:00:00.000] Receiver firmware: protocol 2 (IMU)
+[00:00:00.000] Setting smoothing window to 3
+[00:00:00.000] Smoothing window set response: ACK,WINDOW,3
+[00:00:00.000] Setting update stride to 1
+[00:00:00.000] Update stride set response: ACK,STRIDE,1
+[00:00:00.000] ACK,RESET received
+[00:00:00.000] ACK,START received
+[00:00:00.000] Session handshake completed
+[00:00:00.000] Running main loop...
+[00:00:00.000] Session timer started - music is now playing
+[00:00:00.011] IMU calibration: imu_calibration.json, from session session_2026-12-10_22-11-44, made 2026-12-10T22:13:12
+[00:00:00.020] Phase alignment off (output latency 30 ms, kp 1.0, dead-band 0 ms, max nudge 15%, phase reset 100 ms, start: on the step after 10 steps, standing: pause, max tempo change 5% per beat)
+[00:00:01.022] SENSORS: The right IMU is calibrated
+[00:00:01.024] SENSORS: The right IMU sits as in its calibration (0.7 degrees off)
+[00:00:01.024] SENSORS: The left IMU is calibrated
+[00:00:01.025] SENSORS: The left IMU sits as in its calibration (3.9 degrees off)
+[00:00:02.317] Processed: BPM=120.00
+[00:00:03.095] Processed: BPM=77.22
+[00:00:03.835] Processed: BPM=79.10
+[00:00:04.567] Processed: BPM=80.14
+[00:00:05.338] Processed: BPM=80.39
+[00:00:06.073] Processed: BPM=80.57
+[00:00:06.887] Processed: BPM=77.55
+[00:00:07.646] Processed: BPM=77.92
+[00:00:08.407] Processed: BPM=77.05
+[00:00:09.138] Processed: BPM=80.00
+[00:00:09.930] Processed: BPM=78.95
+[00:00:10.693] Processed: BPM=78.74
+[00:00:11.471] Processed: BPM=77.15
+[00:00:12.229] Processed: BPM=78.33
+[00:00:13.031] Processed: BPM=76.96
+[00:00:13.840] Processed: BPM=75.95
+[00:00:14.661] Processed: BPM=73.80
+[00:00:15.416] Processed: BPM=75.50
+[00:00:16.197] Processed: BPM=76.37
+[00:00:16.953] Processed: BPM=78.60
+[00:00:17.680] Processed: BPM=79.51
+[00:00:18.380] Processed: BPM=82.49
+[00:00:19.155] Processed: BPM=81.82
+[00:00:19.871] Processed: BPM=82.15
+[00:00:20.580] Processed: BPM=81.89
+[00:00:21.336] Processed: BPM=82.42
+[00:00:22.104] Processed: BPM=80.57
+[00:00:22.816] Processed: BPM=80.39
+[00:00:23.588] Processed: BPM=79.89
+[00:00:24.335] Processed: BPM=80.68
+[00:00:25.162] Processed: BPM=76.69
+[00:00:25.892] Processed: BPM=78.16
+[00:00:26.653] Processed: BPM=77.65
+[00:00:27.379] Processed: BPM=81.45
+[00:00:28.107] Processed: BPM=81.26
+[00:00:28.846] Processed: BPM=82.08
+[00:00:29.641] Processed: BPM=79.33
+[00:00:30.352] Processed: BPM=80.18
+[00:00:31.163] Processed: BPM=77.69
+[00:00:31.895] Processed: BPM=79.86
+[00:00:32.632] Processed: BPM=78.98
+[00:00:33.361] Processed: BPM=81.89
+[00:00:34.117] Processed: BPM=81.04
+[00:00:34.815] Processed: BPM=82.46
+[00:00:35.629] Processed: BPM=79.61
+[00:00:36.333] Processed: BPM=81.26
+[00:00:37.183] Processed: BPM=75.95
+[00:00:37.932] Processed: BPM=78.09
+[00:00:38.678] Processed: BPM=76.82
+[00:00:39.420] Processed: BPM=80.50
+[00:00:40.605] Processed: BPM=67.24
+[00:00:41.384] Processed: BPM=66.45
+[00:00:42.193] Processed: BPM=64.94
+[00:00:42.991] Processed: BPM=75.38
+[00:00:43.739] Processed: BPM=76.43
+[00:00:44.500] Processed: BPM=77.99
+[00:00:45.265] Processed: BPM=79.19
+[00:00:45.986] Processed: BPM=80.11
+[00:00:46.779] Processed: BPM=79.16
+[00:00:47.535] Processed: BPM=79.30
+[00:00:48.308] Processed: BPM=77.49
+[00:00:49.010] Processed: BPM=80.46
+[00:00:49.767] Processed: BPM=80.68
+[00:00:50.540] Processed: BPM=80.65
+[00:00:51.278] Processed: BPM=79.40
+[00:00:52.038] Processed: BPM=79.26
+[00:00:52.778] Processed: BPM=80.65
+[00:00:53.477] Processed: BPM=81.97
+[00:00:54.235] Processed: BPM=81.97
+[00:00:54.937] Processed: BPM=83.14
+[00:00:55.735] Processed: BPM=79.61
+[00:00:56.432] Processed: BPM=81.86
+[00:00:57.130] Processed: BPM=82.04
+[00:00:57.832] Processed: BPM=85.84
+[00:00:58.569] Processed: BPM=84.19
+[00:00:59.357] Processed: BPM=80.83
+[00:01:00.171] Processed: BPM=76.99
+[00:01:00.931] Processed: BPM=76.21
+[00:01:01.692] Processed: BPM=77.12
+[00:01:02.435] Processed: BPM=79.44
+[00:01:03.177] Processed: BPM=80.21
+[00:01:03.887] Processed: BPM=82.00
+[00:01:04.662] Processed: BPM=80.83
+[00:01:05.369] Processed: BPM=82.04
+[00:01:06.147] Processed: BPM=79.61
+[00:01:06.839] Processed: BPM=82.68
+[00:01:07.659] Processed: BPM=78.64
+[00:01:08.398] Processed: BPM=80.00
+[00:01:09.158] Processed: BPM=77.62
+[00:01:09.896] Processed: BPM=80.36
+[00:01:10.663] Processed: BPM=79.44
+[00:01:11.404] Processed: BPM=80.14
+[00:01:12.213] Processed: BPM=77.69
+[00:01:12.976] Processed: BPM=77.89
+[00:01:13.747] Processed: BPM=76.79
+[00:01:14.488] Processed: BPM=79.23
+[00:01:15.229] Processed: BPM=79.79
+[00:01:15.985] Processed: BPM=80.54
+[00:01:16.778] Processed: BPM=78.57
+[00:01:17.493] Processed: BPM=79.54
+[00:01:18.269] Processed: BPM=78.77
+[00:01:19.020] Processed: BPM=80.29
+[00:01:19.768] Processed: BPM=79.09
+[00:01:20.578] Processed: BPM=77.99
+[00:01:21.254] Processed: BPM=80.68
+[00:01:21.961] Processed: BPM=82.12
+[00:01:22.785] Processed: BPM=81.45
+[00:01:23.436] Processed: BPM=82.38
+[00:01:24.232] Processed: BPM=79.30
+[00:01:25.002] Processed: BPM=81.30
+[00:01:25.742] Processed: BPM=78.02
+[00:01:26.456] Processed: BPM=80.86
+[00:01:27.227] Processed: BPM=80.97
+[00:01:27.931] Processed: BPM=82.23
+[00:01:28.752] Processed: BPM=78.47
+[00:01:29.495] Processed: BPM=79.23
+[00:01:30.281] Processed: BPM=76.76
+[00:01:31.011] Processed: BPM=79.75
+[00:01:31.780] Processed: BPM=78.74
+[00:01:32.535] Processed: BPM=79.75
+[00:01:33.288] Processed: BPM=78.91
+[00:01:34.107] Processed: BPM=77.39
+[00:01:34.928] Processed: BPM=75.31
+[00:01:35.737] Processed: BPM=73.50
+[00:01:36.439] Processed: BPM=77.15
+[00:01:37.228] Processed: BPM=78.40
+[00:01:37.943] Processed: BPM=81.63
+[00:01:38.637] Processed: BPM=81.89
+[00:01:39.367] Processed: BPM=83.80
+[00:01:40.098] Processed: BPM=83.49
+[00:01:40.777] Processed: BPM=84.35
+[00:01:41.503] Processed: BPM=84.31
+[00:01:42.245] Processed: BPM=83.76
+[00:01:42.981] Processed: BPM=81.48
+[00:01:43.697] Processed: BPM=82.00
+[00:01:44.428] Processed: BPM=82.83
+[00:01:45.117] Processed: BPM=84.23
+[00:01:45.782] Processed: BPM=86.33
+[00:01:46.483] Processed: BPM=87.21
+[00:01:47.152] Processed: BPM=88.41
+[00:01:47.826] Processed: BPM=87.98
+[00:01:48.549] Processed: BPM=87.17
+[00:01:49.279] Processed: BPM=84.87
+[00:01:49.986] Processed: BPM=83.41
+[00:01:50.683] Processed: BPM=84.35
+[00:01:51.429] Processed: BPM=83.57
+[00:01:52.103] Processed: BPM=85.07
+[00:01:52.827] Processed: BPM=84.03
+[00:01:53.500] Processed: BPM=86.87
+[00:01:54.183] Processed: BPM=86.46
+[00:01:54.832] Processed: BPM=89.73
+[00:01:55.511] Processed: BPM=89.60
+[00:01:56.203] Processed: BPM=89.15
+[00:01:56.904] Processed: BPM=86.87
+[00:01:57.575] Processed: BPM=87.12
+[00:01:58.227] Processed: BPM=89.11
+[00:01:58.832] Processed: BPM=93.22
+[00:01:59.477] Processed: BPM=94.69
+[00:02:00.097] Processed: BPM=96.05
+[00:02:00.700] Processed: BPM=96.41
+[00:02:01.308] Processed: BPM=98.20
+[00:02:01.931] Processed: BPM=98.15
+[00:02:02.544] Processed: BPM=97.72
+[00:02:03.163] Processed: BPM=97.09
+[00:02:03.760] Processed: BPM=98.47
+[00:02:04.376] Processed: BPM=98.31
+[00:02:05.015] Processed: BPM=97.19
+[00:02:05.652] Processed: BPM=95.04
+[00:02:06.296] Processed: BPM=93.65
+[00:02:06.977] Processed: BPM=91.88
+[00:02:07.578] Processed: BPM=93.51
+[00:02:08.250] Processed: BPM=92.07
+[00:02:08.890] Processed: BPM=93.90
+[00:02:09.575] Processed: BPM=90.32
+[00:02:10.285] Processed: BPM=88.45
+[00:02:10.955] Processed: BPM=87.12
+[00:02:11.589] Processed: BPM=89.20
+[00:02:12.285] Processed: BPM=90.00
+[00:02:12.943] Processed: BPM=90.59
+[00:02:13.591] Processed: BPM=89.87
+[00:02:14.140] Processed: BPM=97.04
+[00:02:14.763] Processed: BPM=98.90
+[00:02:15.387] Processed: BPM=100.22
+[00:02:16.051] Processed: BPM=94.19
+[00:02:16.706] Processed: BPM=92.64
+[00:02:17.413] Processed: BPM=88.76
+[00:02:18.076] Processed: BPM=89.02
+[00:02:18.742] Processed: BPM=88.41
+[00:02:19.382] Processed: BPM=91.46
+[00:02:20.052] Processed: BPM=90.96
+[00:02:20.733] Processed: BPM=90.45
+[00:02:21.483] Processed: BPM=85.67
+[00:02:22.150] Processed: BPM=85.84
+[00:02:22.834] Processed: BPM=85.59
+[00:02:23.511] Processed: BPM=88.80
+[00:02:24.168] Processed: BPM=89.20
+[00:02:25.582] Processed: BPM=65.53
+[00:02:25.607] SENSORS: WARNING: Frequent IMU bus errors on the right foot (2732 so far): check its wiring
+[00:02:26.075] Processed: BPM=70.18
+[00:02:26.224] Processed: BPM=87.46
+[00:02:26.834] Processed: BPM=143.77
+[00:02:27.156] SENSORS: WARNING: No data from the right IMU: check its wiring and power
+[00:02:28.160] Processed: BPM=86.58
+[00:02:29.484] Processed: BPM=55.23
+[00:02:30.873] Processed: BPM=44.55
+[00:02:32.187] Processed: BPM=44.64
+[00:02:33.471] Processed: BPM=45.16
+[00:02:34.802] Processed: BPM=45.81
+[00:02:36.165] Processed: BPM=45.25
+[00:02:37.490] Processed: BPM=44.78
+[00:02:38.898] Processed: BPM=43.93
+[00:02:40.272] Processed: BPM=43.83
+[00:02:41.614] Processed: BPM=43.64
+[00:02:42.984] Processed: BPM=44.07
+[00:02:44.241] Processed: BPM=45.35
+[00:02:45.508] Processed: BPM=46.26
+[00:02:46.788] Processed: BPM=47.32
+[00:02:48.069] Processed: BPM=47.01
+[00:02:49.397] Processed: BPM=46.25
+[00:02:50.720] Processed: BPM=45.78
+[00:02:52.064] Processed: BPM=45.06
+[00:02:53.420] Processed: BPM=44.73
+[00:02:54.708] Processed: BPM=45.12
+[00:02:56.058] Processed: BPM=45.11
+[00:02:57.323] Processed: BPM=46.12
+[00:02:58.642] Processed: BPM=45.77
+[00:02:59.921] Processed: BPM=46.55
+[00:03:01.909] Processed: BPM=39.24
+[00:03:03.331] Processed: BPM=38.39
+[00:03:07.190] SENSORS: The right IMU sends data again
+[00:03:07.375] Processed: BPM=24.15
+[00:03:08.191] SENSORS: WARNING: No data from the right IMU: check its wiring and power
+[00:03:08.567] Processed: BPM=27.04
+[00:03:10.257] Processed: BPM=25.99
+[00:03:11.608] Processed: BPM=42.52
+[00:03:12.765] Processed: BPM=42.89
+[00:03:13.982] Processed: BPM=48.32
+[00:03:15.499] Processed: BPM=46.24
+[00:03:19.199] SENSORS: The right IMU sends data again
+[00:03:21.056] Processed: BPM=21.71
+[00:03:21.201] SENSORS: WARNING: No data from the right IMU: check its wiring and power
+[00:03:22.203] SENSORS: The right IMU sends data again
+[00:03:22.280] Processed: BPM=21.69
+[00:03:22.404] Processed: BPM=26.07
+[00:03:23.091] Processed: BPM=88.32
+[00:03:25.205] SENSORS: WARNING: No data from the right IMU: check its wiring and power
+[00:03:26.206] SENSORS: The right IMU sends data again
+[00:03:28.187] Processed: BPM=30.49
+[00:03:28.209] SENSORS: WARNING: No data from the right IMU: check its wiring and power
+[00:03:29.245] Processed: BPM=26.31
+[00:03:33.151] Processed: BPM=17.89
+[00:03:36.216] SENSORS: The right IMU sends data again
+[00:03:41.189] Session stopped by user.
+[00:03:41.189] Session ended
+[00:03:41.419] Link: IMU: 4302 received, 0 lost; LIFT: 261 received, 0 lost; STEP: 241 received, 0 lost; parse errors 0, unknown lines 0

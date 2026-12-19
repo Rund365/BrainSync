@@ -1,0 +1,48 @@
+{
+  "made": "2026-12-06T17:45:21",
+  "sessions": [
+    {
+      "session": "session_2026-12-06_14-30-51",
+      "imu_strikes": 301,
+      "rows": 6560
+    },
+    {
+      "session": "session_2026-12-06_16-16-08",
+      "imu_strikes": 215,
+      "rows": 4728
+    },
+    {
+      "session": "session_2026-12-06_17-27-56",
+      "imu_strikes": 165,
+      "rows": 3652
+    }
+  ],
+  "rows": 14940,
+  "features": [
+    "h",
+    "vz",
+    "av",
+    "hmax",
+    "since_top",
+    "since_flat",
+    "ttc",
+    "w",
+    "tilt",
+    "an",
+    "af",
+    "foot"
+  ],
+  "train_window_s": [
+    0.08,
+    0.3
+  ],
+  "lgbm": {
+    "n_estimators": 150,
+    "learning_rate": 0.05,
+    "num_leaves": 7,
+    "min_child_samples": 10,
+    "n_jobs": 1,
+    "verbose": -1
+  },
+  "learn_from": "HS"
+}

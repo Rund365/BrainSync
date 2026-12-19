@@ -9,7 +9,7 @@
 #include "protocol_v2.h"
 
 //setting up the receiver MAC address
-uint8_t receiverMac[] = {0xfc, 0xb4, 0x67, 0xf4, 0x58, 0xa8};
+uint8_t receiverMac[] = {0x0c, 0xdc, 0x7e, 0x62, 0x0c, 0xc8};  // receiver ESP32 (read 10.12)
 
 // Pins:
 const int RIGHT_PIN = 33;
