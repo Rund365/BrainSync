@@ -11,6 +11,7 @@ Usage:
     python main.py [midi_path] [--manual] [--bpm N] [--serial-port COMX]
 """
 import sys
+import json
 import time
 import argparse
 import threading
@@ -19,7 +20,8 @@ from utils.hardware.midi_player import MidiBeatSync, NullOutput
 from utils.hardware.sensor_stream import SensorStream, SerialReader, ImuMsg, StepMsg, LiftMsg, StatusMsg, OtherMsg
 from utils.engine.strike_tracking import StrikeTracker
 from utils.gait.calibration import CALIBRATION_FILE, load_calibration, mounting_from, up_from
-PATH_ROWS_FILE = CALIBRATION_FILE.with_name("foot_path_rows.npz")  # the foot-path model's training rows, kept between sessions
+PATH_ROWS_FILE = CALIBRATION_FILE.with_name("foot_path_rows.npz")  # the foot-path models' training rows, kept between sessions
+PATH_START_FILE = CALIBRATION_FILE.with_name("foot_path_start.npz")  # rows of the 06.12 walks, for a PC with none yet (train_foot_path.py)
 from utils.engine.phase_controller import PhaseAligner, PhaseSettings
 from utils.engine.sensor_health import SensorHealth
 from utils.engine.predicted_tempo import PredictedTempo
@@ -224,7 +226,7 @@ def parse_args() -> argparse.Namespace:
         "--tempo-at-pct",
         default=None,
         help="Set the tempo from the FSR steps and the strike prediction, read at these %% of each step "
-             "(e.g. 50,65,80) before the foot lands, combined by a Kalman filter (engine/predicted_tempo.py, "
+             "(e.g. 40,50,65,80) before the foot lands, combined by a Kalman filter (engine/predicted_tempo.py, "
              "chosen on the 10.12 recordings). Default: off, the receiver's average and the LGBM blend as before",
     )
     parser.add_argument(
@@ -401,6 +403,23 @@ def _process_line(line_str, arrival, stream, tracker, aligner, sensor_logger, bp
     bpm_estimation.register_step(bpm, instant_bpm, use_model=use_model)
     logger.log_data(event_epoch, player.walkingBPM, bpm, step_event=True, instant_bpm=instant_bpm)
     logger.log(f"Processed: BPM={bpm:.2f}")
+    if isinstance(msg, StepMsg):
+        _send_score(tracker, logger, event_epoch)
+
+
+def _send_score(tracker, logger, event_epoch):
+    """The live prediction score after this FSR step (prediction_score.py), for the GUI's accuracy
+    panel: SCORE_PACKET:{json}, read by process_manager.py like DATA_PACKET."""
+    last = tracker.score.last
+    if last is None:
+        return
+    s = tracker.score.summary()
+    packet = {"t": logger._elapsed_str(event_epoch), "foot": last["foot"], "strike_s": round(last["strike_s"], 4),
+              "err": last["error_ms"], "hit": last["hit"], "both": s["both"]["percent"],
+              "right": s["right"]["percent"], "left": s["left"]["percent"], "recent": s["recent_percent"],
+              "lead_ms": s["lead_ms"], "tol_ms": s["tolerance_ms"]}
+    print(f"SCORE_PACKET:{json.dumps(packet)}")
+    sys.stdout.flush()
 
 
 def _on_receiver_answer(msg, line_str, bpm_estimation, logger):
@@ -693,10 +712,12 @@ def main(args, status_callback=print, stop_event=None, session_dir_callback=None
     if getattr(args, "walk_first", False):
         aligner.settings.start_on_step = False  # walk-first already started the music
     bpm_estimation.phase_aligner = aligner
-    if not getattr(args, "simulate", None):  # the foot-path model of the earlier sessions (same calibration walk)
-        rows = tracker.predictor.load_path_file(PATH_ROWS_FILE, str((imu_calibration or {}).get("created", "")))
-        if rows:
-            logger.log(f"Foot-path model: {rows} rows from earlier sessions ({PATH_ROWS_FILE.name})")
+    if not getattr(args, "simulate", None):  # the foot-path models start from the earlier sessions (or the 06.12 walks)
+        for rows_file in (PATH_ROWS_FILE, PATH_START_FILE):
+            rows = tracker.predictor.load_path_file(rows_file)
+            if rows:
+                logger.log(f"Foot-path models: {rows} rows from {rows_file.name}")
+                break
     if getattr(args, "tempo_at_pct", None):
         pcts = tuple(float(v) for v in str(args.tempo_at_pct).split(","))
         bpm_estimation.predicted_tempo = PredictedTempo(pcts, log=sensor_logger)
@@ -766,7 +787,7 @@ def main(args, status_callback=print, stop_event=None, session_dir_callback=None
     player.close()
     logger.log(f"Link: {stream.stats.summary()}")
     if not getattr(args, "simulate", None) and not calibration_walk:
-        tracker.predictor.save_path_file(PATH_ROWS_FILE, str((imu_calibration or {}).get("created", "")))  # for the next session
+        tracker.predictor.save_path_file(PATH_ROWS_FILE)  # for the next session
     sensor_logger.close(meta={
         "strike_tracking": tracker.state(),
         "phase_alignment": aligner.state(),

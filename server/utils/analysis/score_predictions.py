@@ -92,7 +92,7 @@ def replay_predictions(folder: Path, use: set, latency: bool = True, calibration
                    imu[[f"{p}_ax", f"{p}_ay", f"{p}_az"]].to_numpy(float) / ACC_LSB_PER_MS2,
                    imu[[f"{p}_gx", f"{p}_gy", f"{p}_gz"]].to_numpy(float) / GYR_LSB_PER_DPS)
         feet[f] = FootTracker(f, *mounting.get(f, (None, None)), up=up.get(f))
-    predictor = StrikePredictor(background_fit=False)  # same result every run
+    predictor = StrikePredictor()
     preds = []  # (now, foot, predicted_s, method)
     fsr = sorted(zip(strikes["sender_t_us"].to_numpy() / 1e6, strikes["foot"].to_numpy()))
     k = 0

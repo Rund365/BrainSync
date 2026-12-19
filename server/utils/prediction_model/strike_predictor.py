@@ -9,11 +9,12 @@ Estimates for the next landing, all in sender time:
   B3 rise       the swinging foot leaves the ground (events.py RISE) + its usual RISE->landing delay
   B5 fall       its rise is ending (events.py FALL) + its usual FALL->landing delay
   B4 top        its highest point (events.py TOP) + its usual TOP->landing delay
-  B8 foot path  time left = a quadratic ridge regression on the swinging foot's path now (events.py
+  B8 foot path  time left = a LightGBM regression on the swinging foot's path now (events.py
                 path(): height, vertical speed and acceleration since the foot left the ground,
-                its highest point so far, the pitch rate and the tilt), refitted on the path
-                samples 80-300 ms before earlier landings. Unlike the others it is updated at every
-                sample, so it sees how this swing is going
+                its highest point so far, the pitch rate, the tilt) and the pace (how far into the
+                step, the last steps), trained on the path samples 80-300 ms before earlier
+                landings. Unlike the others it is updated at every sample, so it sees how this
+                swing is going
   B8E early    the same on the samples 0.25-0.5 s before the landing (PATH_EARLY_TRAIN_S), the
                 prediction earlier in the swing, before B8 takes over
 (Zank, Nescher, Kunz, VRST 2013, Z-II / Z-IV, were B6 / B7: replayed on 10.12 with B8 and B8E they
@@ -23,11 +24,14 @@ Once the landing is near, B8 is the prediction (B8_HANDOVER_S). Before that the 
 inverse variance: each weighs 1 / (its recent error)², so the newest, most precise one dominates
 as the landing approaches. Estimates far from the most precise one are left out.
 
-Everything is learned per person and per foot from the IMU strikes (fed to on_strike): on each
-landing the delays and the step time are added to rolling medians, and
-each method's error is recorded to update its weight.
+Everything is learned per person and per foot from the strikes fed to on_strike (the FSR,
+strike_tracking.py): on each landing the delays and the step time are added to rolling medians,
+each method's error is recorded to update its weight, and the swing's path samples become training
+rows for B8 / B8E, which are retrained every PATH_REFIT landings in the calling thread (~35 ms; a
+LightGBM fit in a background thread while predicting froze the engine on 2026-12-06). The rows are
+kept between sessions (save_path_file / load_path_file, main.py), and a new PC starts from the rows
+of the 2026-12-06 walks (server/foot_path_start.npz, utils/analysis/train_foot_path.py).
 """
-import threading
 from collections import deque
 from dataclasses import dataclass, field
 from statistics import median
@@ -45,6 +49,11 @@ PRIOR_SIGMA_S = {"B0": 0.040, "B1": 0.025, "B2": 0.012,
 # ±30 ms of the FSR: pitch rate and tilt added 2-3 points; the size of the acceleration, the forward
 # acceleration and the foot took the mean from 72 to 80 % (every prediction 250-80 ms: 56 to 61 %)
 PATH_FEATURES = ("h", "vz", "av", "hmax", "since_top", "since_flat", "ttc", "w", "tilt", "an", "af", "foot")
+# The pace, also an input: time since the other foot landed (how far into the step), the last step and
+# the median of the last 8. Replayed on 10.12 and checked on 06.12: +3-4 points within ±30 ms at 30-50%
+# of the step, and the pair tempo within ±2 BPM +3-4 points at 50% (80 ms ahead: +1.3 / +0)
+PACE_FEATURES = ("since_land", "step_last", "step_med")
+INPUTS = PATH_FEATURES + PACE_FEATURES
 PATH_TRAIN_S = (0.08, 0.30)  # path samples this long before a landing train B8
 # B8E, the early foot path: the same regression trained on the samples 0.25-0.5 s before the landing,
 # where B8 (trained on the last 0.3 s) cannot know how much is left. Replayed on 10.12 (replay_live.py),
@@ -57,14 +66,12 @@ B8E_HANDOVER_S = 0.45
 METHODS_OFF = frozenset()  # estimates left out (replay_live.py --set METHODS_OFF=..., to test what each adds)
 PATH_ROWS = 3000  # training samples kept (both feet: ~60 strikes)
 PATH_MIN_ROWS = 200  # B8 starts after this many (~10 strikes)
-PATH_REFIT = 5  # refitted every this many strikes
-# The regression: "lgbm" (LightGBM, Ke et al., NeurIPS 2017) or "ridge" (quadratic ridge, numpy
-# only). Replayed on 2026-12-06 (both sessions, both feet), LightGBM put 58 % of the predictions
-# made 250-80 ms ahead and 66 % of those 80 ms ahead within ±30 ms of the FSR, the ridge 57 / 55 %
-PATH_MODEL = "lgbm"
+PATH_REFIT = 5  # retrained every this many strikes, in the calling thread (~35 ms for both models)
+# The regression: LightGBM (Ke et al., NeurIPS 2017). Replayed on 2026-12-06 (both sessions, both feet)
+# it put 58 % of the predictions made 250-80 ms ahead and 66 % of those 80 ms ahead within ±30 ms of
+# the FSR, a quadratic ridge 57 / 55 %
 PATH_LGBM = dict(n_estimators=150, learning_rate=0.05, num_leaves=7, min_child_samples=10, n_jobs=1,
                  verbose=-1)  # small trees: a few thousand samples
-PATH_RIDGE = 10.0  # ridge penalty on the standardised quadratic terms (0.1-10 tried: within 2 points)
 PATH_LEFT_S = (0.0, 0.8)  # a time left outside this is not trusted
 # B8 is the prediction, without fusion, once the other estimates put the landing less than this
 # far ahead. B8 is trained on the last PATH_TRAIN_S of the swing, so earlier it cannot know how much
@@ -109,10 +116,7 @@ def other(foot: int) -> int:
 
 
 class StrikePredictor:
-    def __init__(self, background_fit: bool = True):
-        """background_fit: refit B8 in a thread, so the live loop never waits for it (a replay
-        fits in line, to give the same result every time)."""
-        self.background_fit = background_fit
+    def __init__(self):
         self.step_times = {f: deque(maxlen=HISTORY) for f in (RIGHT, LEFT)}  # step ending on foot f
         self.to_delay = {f: deque(maxlen=HISTORY) for f in (RIGHT, LEFT)}
         self.ms_delay = {f: deque(maxlen=HISTORY) for f in (RIGHT, LEFT)}
@@ -147,7 +151,7 @@ class StrikePredictor:
         """The foot's path now (events.py FootTracker.path()), None while it is flat."""
         self._path_now[foot] = path
         if path is not None:
-            self._path_swing[foot].append((path["t"], _path_x(foot, path)))
+            self._path_swing[foot].append((path["t"], self._path_x(foot, path)))
 
     def on_strike(self, foot: int, sender_s: float) -> dict:
         """Learn from a real strike. Returns each method's error (actual - predicted) for it."""
@@ -238,32 +242,31 @@ class StrikePredictor:
         self._path_strikes += 1
         if self._path_strikes % PATH_REFIT == 0:
             for model in self._paths.values():
-                if len(model.y) >= PATH_MIN_ROWS and not model.fitting:
-                    model.fit(self.background_fit)
+                model.fit()
 
     def path_rows(self) -> dict:
         """The foot-path models' training rows (name -> (features, time left to the landing)), to
         carry to the next session of the same walker."""
         return {name: (np.array(m.X, float), np.array(m.y, float)) for name, m in self._paths.items()}
 
-    def save_path_file(self, path, stamp: str = ""):
-        """Keep the foot-path models' training rows for the next session (main.py, at the end).
-        stamp: what they belong to (main.py: the IMU calibration's creation time, i.e. the mounting)."""
+    def save_path_file(self, path):
+        """Keep the foot-path models' training rows for the next session (main.py, at the end)."""
         rows = self.path_rows()
         if not any(len(y) for _, y in rows.values()):
             return
-        np.savez(path, features=np.array(PATH_FEATURES), stamp=np.array(stamp),
-                 **{f"{name}_{part}": v for name, (X, y) in rows.items() for part, v in (("X", X), ("y", y))})
+        np.savez_compressed(path, features=np.array(INPUTS),
+                            **{f"{name}_{part}": v for name, (X, y) in rows.items() for part, v in (("X", X), ("y", y))})
 
-    def load_path_file(self, path, stamp: str = "") -> int:
-        """Start from the rows saved by an earlier session (main.py, at the start), only if they have
-        the same stamp (the same mounting: a new calibration walk starts the model again) and the same
-        inputs. Returns how many rows were loaded."""
+    def load_path_file(self, path) -> int:
+        """Start from the rows saved by an earlier session or the start file (main.py, at the start),
+        if they have the same inputs. A new calibration walk does not start again: the 06.12 rows
+        predicted 10.12 (another calibration) well, and the last PATH_ROWS rows replace them within
+        ~60 strikes. Returns how many rows were loaded."""
         try:
             data = np.load(path)
         except (OSError, ValueError):
             return 0
-        if tuple(data["features"]) != PATH_FEATURES or str(data["stamp"]) != stamp:
+        if tuple(data["features"]) != INPUTS:
             return 0
         rows = {name: (data[f"{name}_X"], data[f"{name}_y"]) for name in self._paths if f"{name}_X" in data}
         self.load_path_rows(rows)
@@ -275,12 +278,19 @@ class StrikePredictor:
         for name, (X, y) in rows.items():
             model = self._paths.get(name)
             X, y = np.asarray(X, float), np.asarray(y, float)
-            if model is None or not len(y) or X.ndim != 2 or X.shape[1] != len(PATH_FEATURES):
+            if model is None or not len(y) or X.ndim != 2 or X.shape[1] != len(INPUTS):
                 continue
             model.X.extend(X.tolist())
             model.y.extend(y.tolist())
-            if len(model.y) >= PATH_MIN_ROWS:
-                model.fit(background=False)
+            model.fit()
+
+    def _path_x(self, foot: int, path: dict) -> list:
+        """B8 / B8E's inputs (INPUTS): the foot path now and the pace."""
+        last = self.last_strike
+        steps = list(self.recent_steps)
+        since = path["t"] - last[1] if last and last[0] != foot else np.nan
+        pace = [since, steps[-1] if steps else np.nan, median(steps[-HISTORY:]) if steps else np.nan]
+        return [float(foot) if k == "foot" else path[k] for k in PATH_FEATURES] + pace[:len(PACE_FEATURES)]
 
     def sigma(self, method: str) -> float:
         errs = self.errors[method]
@@ -315,7 +325,7 @@ class StrikePredictor:
             estimates["B5"] = air["FALL"] + median(self.fall_delay[foot])
         path = self._path_now[foot]
         if path is not None:
-            x = np.array(_path_x(foot, path), float)
+            x = np.array(self._path_x(foot, path), float)
             for name, model in self._paths.items():
                 left = model.left(x)
                 if left is not None:
@@ -369,6 +379,7 @@ class StrikePredictor:
             "top_delay_ms": {"right": med(self.top_delay[RIGHT]), "left": med(self.top_delay[LEFT])},
             "fall_delay_ms": {"right": med(self.fall_delay[RIGHT]), "left": med(self.fall_delay[LEFT])},
             "sigma_ms": {m: round(self.sigma(m) * 1000, 1) for m in PRIOR_SIGMA_S},
+            "path_rows": {name: len(m.y) for name, m in self._paths.items()},
         }
 
 
@@ -379,7 +390,6 @@ class _PathModel:
         self.window = window
         self.X, self.y = deque(maxlen=PATH_ROWS), deque(maxlen=PATH_ROWS)
         self.model = None
-        self.fitting = False
 
     def learn(self, samples, landing_s: float):
         for t, x in samples:
@@ -387,46 +397,18 @@ class _PathModel:
                 self.X.append(x)
                 self.y.append(landing_s - t)
 
-    def fit(self, background: bool):
-        X, y = np.array(self.X), np.array(self.y)
-        if background:
-            self.fitting = True
-            threading.Thread(target=self._fit, args=(X, y), daemon=True).start()
-        else:
-            self._fit(X, y)
-
-    def _fit(self, X: np.ndarray, y: np.ndarray):
-        try:
-            if PATH_MODEL == "lgbm":
-                import lightgbm
-                booster = lightgbm.LGBMRegressor(**PATH_LGBM).fit(X, y).booster_
-                self.model = lambda x: float(booster.predict(x[None, :])[0])
-            else:
-                mean, std = X.mean(axis=0), X.std(axis=0) + 1e-9
-                Q = _quadratic((X - mean) / std)
-                q_mean, y_mean = Q.mean(axis=0), y.mean()
-                Qc = Q - q_mean
-                w = np.linalg.solve(Qc.T @ Qc + PATH_RIDGE * np.eye(Q.shape[1]), Qc.T @ (y - y_mean))
-                b = y_mean - q_mean @ w
-                self.model = lambda x: float(_quadratic(((x - mean) / std)[None, :])[0] @ w + b)
-        finally:
-            self.fitting = False
+    def fit(self):
+        """Retrain on the rows kept (in the calling thread), once there are enough."""
+        if len(self.y) < PATH_MIN_ROWS:
+            return
+        import lightgbm
+        booster = lightgbm.LGBMRegressor(**PATH_LGBM).fit(np.array(self.X), np.array(self.y)).booster_
+        self.model = lambda x: float(booster.predict(x[None, :], num_threads=1)[0])
 
     def left(self, x: np.ndarray) -> float | None:
-        model = self.model  # one read: a background fit may replace it
-        if model is None:
+        if self.model is None:
             return None
-        left = model(x)
+        left = self.model(x)
         return left if PATH_LEFT_S[0] < left < PATH_LEFT_S[1] else None
 
 
-def _path_x(foot: int, path: dict) -> list:
-    """B8's inputs from a path sample."""
-    return [float(foot) if k == "foot" else path[k] for k in PATH_FEATURES]
-
-
-def _quadratic(X: np.ndarray) -> np.ndarray:
-    """The features and all their products of two (no constant: the intercept is fitted apart)."""
-    n = X.shape[1]
-    pairs = [X[:, i] * X[:, j] for i in range(n) for j in range(i, n)]
-    return np.column_stack([X] + pairs)

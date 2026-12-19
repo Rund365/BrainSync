@@ -34,18 +34,18 @@ result against the pressure pad.
 6. **Prediction:** estimates when the heel will land. Section 6.
 7. **Tempo and music:** chooses the tempo and plays. Section 7.
 
-**Where we stand (17 November 2026, after the 16.11 recordings)**
+**Where we stand (19 December 2026, after the 10.12 recordings, replayed through the live code)**
 
 | Part | State |
 |---|---|
 | Sensors, radio, logging | work; no step lost in 1275 steps (1.11). On 16.11 two sessions lost IMU data (I2C bus errors) and are left out |
 | Calibration | done on our sensors (16.11 calibration walk); between calibration and sessions the IMUs moved 12-16° on the shoes |
 | Gait events | the landing is found for 95-100 % of the pad's strikes, 5-15 ms spread (16.11); Sabatini's events are not validated yet |
-| Prediction | evaluated on 16.11: 45-61 % of steps within ±30 ms, 80 ms ahead; a rhythm-only guess from the pad reaches 58-73 % |
-| Beat on the step | switched off until the parts above are validated |
+| Prediction | 10.12: 95.6 % of steps within ±30 ms of the pad 80 ms ahead (86 % with the 06.12 code); 70 % already at 40 % of the step (about 360 ms ahead) |
+| Tempo | Tom's "predict and adapt early" (16.12): the tempo also moves from the prediction during the step; new paces reached sooner in 23 of 26 changes |
+| Beat on the step | switched off (the tempo follows the walker, the beat is not placed on the step) |
 
-We suspect the sensor mounting is the main source of error: the IMUs are taped on and the cables
-are pulled at every step (details: `For Tom/5 - 16.11 recordings and prediction errors`).
+Results and how they were measured: `results/prediction_timing_10-12/README.md`.
 
 **Where the methods come from**
 
@@ -53,7 +53,7 @@ are pulled at every step (details: `For Tom/5 - 16.11 recordings and prediction 
 |---|---|
 | Gait event rules, gyro zero point | Sabatini et al. 2005 |
 | Sensor axes from a walk | gaitmap (Kuderle et al. 2024), Mihy et al. 2022 |
-| Prediction from swing and lift events | ours; to be compared with Zank et al. 2013 |
+| Prediction from swing and lift events, and from the foot's path | ours; Zank et al. 2013 tried and removed (it changed no prediction) |
 | Tempo from steps | ours; D-Jogger (Moens et al. 2014) as the published baseline |
 
 Everything that is our own choice is marked OURS in the constants tables. Full references are at
@@ -603,8 +603,7 @@ of section 5.4 have little to go on. No top within 1 s means the foot did not st
 
 **Files:** `server/utils/prediction_model/strike_predictor.py`, `server/utils/engine/strike_tracking.py`
 
-**Status: built, first evaluation on the 16.11 recordings (section 6.7).** It depends on the
-events of section 5, and those are not fully validated on our data yet.
+**Status: built and evaluated on the 10.12 recordings (section 6.7).**
 
 ### 6.1 The problem
 A beat that should sound when the heel lands must be sent before the heel lands. So the PC needs
@@ -626,24 +625,43 @@ Each clue's guess is its event's time plus this person's usual delay from that e
 landing. Toe-off and mid-swing need the foot to swing forward. Rise, fall and top only need it to
 go up and down, so they also work when stepping in place.
 
+**The foot's path (B8 and B8E).** Next to the six clues, two learned models read the swinging foot
+continuously, every 10 ms: its height and vertical speed since it was last flat, its highest point
+so far, time since the top, time to touchdown at this falling speed, the foot's angle and how fast
+it turns, the acceleration, and the pace (how far into the step we are, the last step, the usual
+step). Each says "the landing is in X ms". They are LightGBM regressions (Ke et al. 2017), trained
+on earlier swings: B8E on the samples 0.25-0.5 s before a landing, B8 on the last 0.08-0.3 s.
+B8E answers from about 450 ms before the landing, B8 from about 250 ms.
+
 In the published measurements of Zank et al. the end of the swing is 24 ms before the landing on
 average. A beat has to be sent about 30 ms early, so mid-swing is reported before the swing ends
 (section 5.5).
 
 ### 6.3 Learning from every real landing
-- Each time a landing is detected (section 5.8), the real delays are measured: from each clue's
+- Each pressure-pad strike is the real landing time. The real delays are measured: from each clue's
   event to the landing, and the step time.
 - The last 8 are kept per foot, and their median is "this person's usual".
-- Each clue is also scored: how far off its last guess before the landing was.
-- The pressure pad is not used to learn. It stays the referee: each pad strike is paired with its
-  landing, and the gap gives the pad's lateness (section 5.8).
+- Each clue is also scored: how far off its guess was 100 ms before the landing.
+- The swing just ended becomes training rows for B8 / B8E (its path samples, labelled with the time
+  that was left). The last 3000 rows (about 60 steps) are kept; both models are retrained every
+  5 landings, in the main loop (about 35 ms). Training in a background thread while predicting froze
+  the engine on 06.12, so there is no thread.
+- The rows are saved at the end of every session (`server/foot_path_rows.npz`) and loaded at the
+  next start, so the models predict from the first step. A PC with no sessions starts from the rows
+  of the 06.12 walks (`server/foot_path_start.npz`, `utils/analysis/train_foot_path.py`). A new
+  calibration walk does not start them again: the 06.12 rows predicted 10.12 (another calibration)
+  well, and new rows replace them within a minute.
+- If a pad stays silent for 2.5 s (a cable out), that foot learns from its IMU landing instead
+  (section 5.8).
 
 So the system adapts to the person. Nothing is preset per user.
 
 ### 6.4 Combining the clues
-- The guesses are averaged, each weighted by how accurate it has been lately (weight = 1 / error²).
-  This is a standard rule in statistics (inverse-variance weighting).
+- Far from the landing, the clues' guesses are averaged, each weighted by how accurate it has been
+  lately (weight = 1 / error²). This is a standard rule in statistics (inverse-variance weighting).
 - A guess that disagrees strongly with the best one is left out (pace change).
+- Once the averaged guess puts the landing less than 450 ms away, B8E's guess is the answer; under
+  250 ms, B8's.
 - A guess more than 1 s overdue is dropped: the person stopped.
 
 ### 6.5 Before use
@@ -677,75 +695,46 @@ report toe-off, the end of the swing is the moment the swing bump ends. Their up
 is close to our lift events (section 5.8b).
 
 ### 6.7 How it is evaluated
-`server/utils/analysis/score_predictions.py` replays a recorded session through the detector and
-the prediction, as the app runs them. For every pad strike it takes the guess that was current
-80-300 ms before it, counted from when the IMU data reached the PC (the radio delay included), and
-compares it with the strike. It uses the calibration saved with the session, or one given with
-`--calibration`.
+`server/utils/analysis/replay_live.py` replays recorded sessions through the live code path
+(sensor stream, strike tracking, prediction, tempo) on a fake clock, exactly as `main.py` wires
+them. For every pad strike it takes the prediction that was in force at N % of the expected step
+(Tom's curve), and 80 ms before the strike (the live score, `prediction_score.py`, also shown in
+the GUI). Stretches with hardware faults are left out (a radio dropout, a cable out, an IMU moved).
 
-`server/utils/analysis/prediction_comparison.py` compares our clues with Zank et al. It replays a
-recorded session and, for every landing,
-measures for our clues and for the four predictors of Zank et al.:
-- **lead time:** how long before the landing the prediction was available;
-- **error:** predicted landing minus real landing.
+**10.12, 4 sessions, 1536 strikes** (`results/prediction_timing_10-12/`):
 
-It prints one table and draws one graph (lead time against error). Their formulas are refitted on
-our data, because their target was the step sound and ours is the pressure pad.
-
-**First run, on a public example walk (57 landings), to test the tool only:**
-
-| Method | Predicts ahead | Error (standard deviation) |
+| | 06.12 code | Now |
 |---|---|---|
-| Ours, rhythm | 540 ms | 17 ms |
-| Ours, toe-off | 321 ms | 10 ms |
-| Zank, start of swing + forward acceleration | 131 ms | 15-19 ms |
-| Ours, mid-swing | never before the landing | - |
-| Zank, the two predictors that end at the end of the swing | never before the landing | - |
+| within ±30 ms, 80 ms before the strike | 86 % | 95.6 % |
+| the same, nothing left out | 81 % | 92.7 % |
+| within ±30 ms at 40 / 50 / 65 / 80 % of the step | 58 / 57 / 67 / 81 % | 70 / 75 / 78 / 89 % |
 
-These numbers are **not a result**: that walk has no pressure pad. Its "landings" were computed
-from the same motion sensor, so the errors are too optimistic. The upward-acceleration event did
-not appear before the landing in that data; whether it does on our shoes is open.
-
-**On our recordings (16.11, 4 sessions with tempo changes, 1081 steps):**
-`server/utils/analysis/prediction_errors.py` replays them and takes, for every pad strike, the
-prediction 80 ms before it (the last moment the beat can still move). The pad's steady lateness
-per foot is removed.
-
-| Session | Within ±30 ms | Off by more than 100 ms, or none | Rhythm from the pad alone: within ±30 ms |
-|---|---|---|---|
-| 23-18-57 | 53 % | 16 % | 71 % |
-| 23-23-19 | 47 % | 18 % | 70 % |
-| 23-25-14 | 61 % | 9 % | 73 % |
-| 23-30-51 | 45 % | 13 % | 58 % |
-
-- The prediction is still below a guess from the pad's own rhythm (no IMU, perfect steps).
-- Large errors follow a missed or late landing, a change of pace, lost data and false landings.
-- In 65 % of the steps none of those is present, and 56 % of them are within ±30 ms. Part of the
-  rest is the walker's own step-to-step variation; part, we suspect, is the sensor moving on the
-  shoe.
-- Not covered: fixed-tempo recordings (none valid yet).
+Without the foot's path, 57-73 % at 80 ms; the rhythm alone 55-61 %. Before about 35 % of the
+step the foot has lifted but its swing does not show yet how long the step will be, so the
+prediction is the rhythm's (about 61 %).
 
 ### 6.8 Constants (all OURS)
 | Value | Meaning |
 |---|---|
 | 8, minimum 3 | landings kept per foot; needed before a clue is used |
 | 40 / 25 / 12 ms | assumed error of rhythm / toe-off / mid-swing before any score exists |
-| 30 / 25 / 25 ms | the same for rise / fall / top |
+| 30 / 25 / 25 ms | the same for rise / fall / top; 30 / 40 ms for B8 / B8E |
 | 0.1-0.8 s, 0.02-0.5 s | plausible delay from rise, and from fall or top, to the landing |
 | 0.25-1.5 s | step times outside this are not walking |
 | 0.7-1.3, power 0.75 | limits and strength of the swing-speed correction |
 | 3 | a clue more than 3 of its own errors from the best one is left out |
 | 1 s | an overdue guess is dropped |
-
-The assumed errors (12 and 25 ms) are more optimistic than the published 17-34 ms.
+| 0.08-0.30 s, 0.25-0.50 s | the samples before a landing that train B8 / B8E |
+| 250 ms, 450 ms | B8 / B8E is the answer under this much time left |
+| 3000 rows, every 5 landings | kept per model, and how often they are retrained |
+| 2.5 s | a pad silent this long: its foot learns from the IMU landing |
 
 ### 6.9 Known limits
-- Evaluated on four sessions of one walker (16.11), with the sensors taped on; not yet on a
-  stable mounting.
+- Evaluated on one walker (06.12, 10.12), one mounting style, indoors.
 - Wrong events give confidently wrong predictions; nothing here can detect that.
-- It learns from the IMU landing, so a missed or false landing is learned too.
-- `prediction_comparison.py` still learns from the pad (the earlier design), so its numbers are
-  for that design.
+- Early in the step (before about 35 %) it is no better than the rhythm: nothing in the swing
+  shows the step's length yet.
+- The live run on the hardware with this code is still to do (the replays use the recorded data).
 
 ### 6.10 Methods and logic
 | Method | Problem it solves | Cost |
@@ -754,7 +743,9 @@ The assumed errors (12 and 25 ms) are more optimistic than the published 17-34 m
 | Learn delays per person and per foot | People and legs differ | Needs a few steps before it works |
 | Median of the last 8 | One odd step should not move the estimate | Slow to follow a real change |
 | Weight by recent error | The system finds out by itself which clue to trust | Needs a landing as referee |
-| Learn from the IMU landing, not the pad | The landing is the real contact; the pad fires 20-40 ms after it, by a varying gap | A missed landing is a step without learning |
+| Learn from the pad | Its strike is known at once and is what the score is measured against; learning from the IMU landing (known ~110 ms later) gave 86 % against 92 % | A silent pad: the IMU landing stands in |
+| The foot's path, learned (B8, B8E) | Reads the swing as it goes, not only at events | Needs rows: kept between sessions, start file for a new PC |
+| Retrain in the main loop | A background fit froze the engine | ~35 ms pause every 5 landings |
 | Lift clues next to swing clues | The prediction works whether the person walks or steps in place | Three more clues to validate |
 | Drop overdue guesses | A weight shift while standing looks like a toe-off | none |
 
@@ -787,7 +778,7 @@ For the supervisor's two experiments (fixed tempo; tempo change every 15-20 s) M
 are used. In both, the music does not react to the steps at all.
 
 ### 7.3 The walker's tempo, when the music follows
-Two paths exist, depending on whether beat alignment is on:
+Without the tempo from the prediction:
 
 | | Alignment off | Alignment on |
 |---|---|---|
@@ -796,6 +787,28 @@ Two paths exist, depending on whether beat alignment is on:
 
 The learned model (LightGBM) comes from the first project. It predicts the next tempo from the
 recent ones.
+
+**Tempo from the prediction** (Tom, 16.12: "predict and adapt the tempo early"; GUI "Tempo from
+prediction", `--tempo-at-pct 40,50,65,80`, `server/utils/engine/predicted_tempo.py`). One Kalman
+filter on the step time (Rund's design, his PDF of 17.12) takes:
+1. every pad step as a measurement;
+2. at 40, 50, 65 and 80 % of each step, the predicted landing turned into this step's time
+   (averaged with the step before, so the left/right difference cancels), weighted by how sure
+   the prediction is: an early reading moves the tempo a little, a late one more;
+3. while a pad is silent, the IMU landing steps.
+
+The filter's tempo replaces the receiver's average and the model blend, so the music starts moving
+to a new pace at 40 % of the step, before the foot lands. Why these points:
+- 40 % is the earliest point where the prediction knows more than the rhythm: a real pace change
+  (≥ 6 BPM) shows in 43-48 % of the steps at 40-45 %, against 25-32 % before 30 %.
+- Several readings beat one (each comes when the prediction has improved); reading at every
+  sample made the tempo steadier but not faster; moving the music at once to a reading was later,
+  with half the jumps false.
+- Even a tempo taken straight from the steps, with no smoothing, needs 2.5-3 s to settle on a new
+  pace (people change pace over several steps). The readings can save a few hundred ms of that.
+
+On 10.12 (replayed): new paces reached sooner in 23 of 26 changes (mean 0.43 s); 1.79 BPM from the
+walking pace at a steady pace (1.88 before); tempo error per step 3.78 BPM (4.28).
 
 ### 7.4 When exactly: beat alignment (switched off for now)
 - With alignment on, the tempo gets a small extra push or brake so that the next beat falls on the
@@ -813,7 +826,9 @@ microphone: "Measure latency" in the GUI, or `server/utils/analysis/measure_late
 | Value | Meaning |
 |---|---|
 | 0.1 up, 0.05 down | how fast the music glides to a higher / lower target |
-| 65 % / 35 % | model / measurement blend |
+| 65 % / 35 % | model / measurement blend (not with the tempo from the prediction) |
+| 40, 50, 65, 80 % | when the tempo reads the prediction in each step |
+| 24 ms, 45 ms | the filter: spread of a pad step around the pace (measured), allowed change of the pace per input |
 | 8 steps | line fit for the tempo with alignment on |
 | ±20 %, 20 steps, 30 s | random mode: range, steps to match, time limit |
 | ±15 %, 30 ms | alignment: largest correction, assumed sound delay |
@@ -822,8 +837,8 @@ Published baseline to compare with: D-Jogger (Moens et al. 2014) takes the tempo
 of the last 5 steps.
 
 ### 7.7 Known limits
-- The walker's tempo is computed in three places (receiver, model blend, line fit). One path would
-  be easier to explain and to test.
+- The walker's tempo is computed in four places (receiver, model blend, line fit, the filter). With
+  the tempo from the prediction on, only the filter is used.
 - The learned model is inherited and has not been re-examined in this project.
 - Beat alignment is not validated.
 - Random mode has no plain "change every N seconds" setting. Closest: time limit 15-20 s and a
@@ -841,7 +856,7 @@ of the last 5 steps.
 
 1. A. M. Sabatini, C. Martelloni, S. Scapellato, F. Cavallo, "Assessment of Walking Features From
    Foot Inertial Sensing", *IEEE Trans. Biomed. Eng.* 52(3):486-494, 2005.
-   DOI 10.1109/TBME.2004.840727. Read (summary: `Sabatini_2005_what_we_use.md`).
+   DOI 10.1109/TBME.2004.840727. Read (summary: `research/Sabatini_2005_what_we_use.md`).
 2. A. Kuderle et al., "Gaitmap - An Open Ecosystem for IMU-Based Human Gait Analysis and Algorithm
    Benchmarking", *IEEE Open J. Eng. Med. Biol.*, 2024. Code used as it is (version 2.6.0);
    documentation read, paper not read.
@@ -849,7 +864,7 @@ of the last 5 steps.
    Effects of Varied Sensor Placement", medRxiv preprint, 2022. DOI 10.1101/2022.11.29.22282894.
    Read. Not peer reviewed.
 4. M. Zank, T. Nescher, A. Kunz, "Robust Prediction of Auditory Step Feedback for Forward Walking",
-   *VRST 2013*. Read (PDF in this folder). The longer journal version (*Computer Animation and
+   *VRST 2013*. Read (PDF in `research/`). The longer journal version (*Computer Animation and
    Virtual Worlds* 26(6), 2015) is not read.
 5. B. Moens et al., "Encouraging Spontaneous Synchronisation with D-Jogger, an Adaptive Music
    Player That Aligns Movement and Music", *PLoS ONE* 9(12):e114234, 2014. Read.

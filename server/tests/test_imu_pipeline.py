@@ -694,16 +694,29 @@ class PredictedTempoTests(unittest.TestCase):
 class FootPathTests(unittest.TestCase):
     def test_rows_carry_over_and_fit_at_once(self):
         import tempfile
-        p = StrikePredictor(background_fit=False)
-        X = np.random.default_rng(0).random((250, len(sp.PATH_FEATURES)))
+        p = StrikePredictor()
+        X = np.random.default_rng(0).random((250, len(sp.INPUTS)))
         p.load_path_rows({"B8": (X, X[:, 0] * 0.3), "B8E": (X, 0.25 + X[:, 0] * 0.25)})
         f = Path(tempfile.mkdtemp()) / "rows.npz"
-        p.save_path_file(f, "2026-12-10T22:13:12")
-        q = StrikePredictor(background_fit=False)
-        self.assertEqual(q.load_path_file(f, "2026-12-10T22:13:12"), 500)
+        p.save_path_file(f)
+        q = StrikePredictor()
+        self.assertEqual(q.load_path_file(f), 500)
         self.assertIsNotNone(q._paths["B8"].model)  # predicts from the first step
-        self.assertEqual(StrikePredictor().load_path_file(f, "2026-12-20T10:00:00"), 0)  # another calibration walk
-        self.assertEqual(StrikePredictor().load_path_file(f.with_name("none.npz"), ""), 0)
+        self.assertEqual(StrikePredictor().load_path_file(f.with_name("none.npz")), 0)
+
+    def test_the_start_file_loads(self):
+        start = Path(__file__).resolve().parents[1] / "foot_path_start.npz"
+        q = StrikePredictor()
+        self.assertGreaterEqual(q.load_path_file(start), 2 * sp.PATH_MIN_ROWS)  # train_foot_path.py, same inputs
+        self.assertIsNotNone(q._paths["B8E"].model)
+
+    def test_the_pace_is_an_input(self):
+        p = StrikePredictor()
+        p.on_strike(LEFT, 10.0)
+        p.on_strike(RIGHT, 10.55)
+        x = p._path_x(LEFT, {k: 0.0 for k in sp.PATH_FEATURES} | {"t": 10.85})
+        self.assertAlmostEqual(x[len(sp.PATH_FEATURES)], 0.30)  # 0.3 s into the step
+        self.assertAlmostEqual(x[-1], 0.55)  # the usual step
 
     def test_tracker_learns_from_the_fsr_and_from_the_imu_when_it_is_silent(self):
         from utils.engine.strike_tracking import StrikeTracker

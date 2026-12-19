@@ -40,7 +40,7 @@ def get_python_executable():
 # --- Mock imports for context ---
 try:
     from utils.paths import get_logs_dir, get_models_dir, get_plots_dir, get_midi_dir, get_research_dir, get_app_root, get_source_scripts_dir
-    from utils.session.plotter import _elapsed_to_seconds, LivePlotter, generate_post_session_plot
+    from utils.session.plotter import _elapsed_to_seconds, LivePlotter, LiveAccuracyPlotter, generate_post_session_plot
     from utils.engine.process_manager import SubprocessManager
     from utils.hardware.comms import send_calibration_command
     from utils.engine.BPM_estimation import BPM_estimation
@@ -56,7 +56,7 @@ DEFAULT_UPDATE_STRIDE = 1     # Line 7: int updateStride = 1
 # Beat alignment (IMU firmware): GUI label -> main.py --phase-align value
 PHASE_ALIGN_CHOICES = {"Auto": "auto", "On": "on", "Off": "off"}
 # Tempo from the strike prediction: GUI label -> main.py --tempo-at-pct value (None = not passed)
-PREDICTED_TEMPO_CHOICES = {"Off": None, "On": "50,65,80"}
+PREDICTED_TEMPO_CHOICES = {"Off": None, "On": "40,50,65,80"}
 DEFAULT_LATENCY_MS = 30  # main.py's default until the sound delay is measured
 DEFAULT_START_STEPS = 10  # steps (with the IMUs calibrated) before the music starts, as in PhaseSettings
 USER_SETTINGS_FILE = "user_settings.json"  # in server/, remembered between runs (not in git)
@@ -113,6 +113,24 @@ class CollapsiblePane(ttk.Frame):
             self.content_frame.pack(fill="x", expand=True, pady=(5, 0))
         else:
             self.content_frame.pack_forget()
+
+
+
+def is_bluetooth_port(text: str) -> bool:
+    """A COM port of the PC's own Bluetooth ("Standard Serial over Bluetooth link"), never the ESP32."""
+    return "bluetooth" in text.lower()
+
+
+def best_port_index(ports) -> int:
+    """Index of the ESP32's port among the detected ones: a USB serial bridge (CP210x, CH340, ...)
+    first, never the PC's Bluetooth ports, which only time out when opened."""
+    for i, p in enumerate(ports):
+        if getattr(p, "vid", None) is not None and not is_bluetooth_port(p.description or ""):
+            return i
+    for i, p in enumerate(ports):
+        if not is_bluetooth_port(p.description or ""):
+            return i
+    return 0
 
 
 class GuiApp:
@@ -307,6 +325,7 @@ class GuiApp:
         self.status_queue = SimpleQueue()
         self.session_dir_queue = SimpleQueue()
         self.data_queue = SimpleQueue()
+        self.score_queue = SimpleQueue()  # live step accuracy: tempo (DATA_PACKET) and prediction (SCORE_PACKET)
         self.current_session_dir = None
         self.live_data_buffer = []
         # Limit how many points we render per frame (buffer keeps full history)
@@ -693,19 +712,27 @@ class GuiApp:
         ttk.Checkbutton(viz_controls, text="Show 0.5x BPM Reference", variable=self.show_half_var, 
                         command=self.update_plot_options).pack(side="right", padx=15)
         
+        # Live accuracy line (updated on every step, see refresh_accuracy)
+        self.acc_text = tk.StringVar(value="Accuracy: waiting for steps...")
+        ttk.Label(tab_session, textvariable=self.acc_text, style="Sub.TLabel",
+                  font=("Segoe UI", 11, "bold")).pack(fill="x", padx=12, pady=(0, 6))
+
         # Plot card with enhanced styling
         plot_card = ttk.Frame(tab_session, style="Card.TFrame", padding=15)
         plot_card.pack(fill="both", expand=True, padx=10, pady=(0, 10))
         
         self.figure = Figure(figsize=(5, 4), dpi=100)
         self.figure.patch.set_facecolor(self.P.get("plot_bg", self.P["card_bg"]))
-        self.ax1 = self.figure.add_subplot(111)
+        grid = self.figure.add_gridspec(2, 1, height_ratios=[3, 1.6])
+        self.ax1 = self.figure.add_subplot(grid[0])
         self.ax2 = None
-        self.figure.subplots_adjust(left=0.08, bottom=0.1, right=0.95, top=0.92)
+        self.ax_acc = self.figure.add_subplot(grid[1], sharex=self.ax1)  # step accuracy, same time axis
+        self.figure.subplots_adjust(left=0.08, bottom=0.08, right=0.95, top=0.94, hspace=0.45)
         
         self.plotter = LivePlotter(self.ax1, self.P)
         self.plotter.view_window_sec = self.view_window_sec
         self.plotter.update(pd.DataFrame({"seconds": [], "walking_bpm": [], "song_bpm": [], "step_event": []}))
+        self.acc_plotter = LiveAccuracyPlotter(self.ax_acc, self.P)
 
         self.canvas = FigureCanvasTkAgg(self.figure, master=plot_card)
         canvas_widget = self.canvas.get_tk_widget()
@@ -812,7 +839,7 @@ class GuiApp:
         values = [f"{p.device} - {p.description}" for p in ports]
         self.port_combo['values'] = values
         if values:
-            self.port_combo.current(0)
+            self.port_combo.current(best_port_index(ports))
         else:
             self.port_combo.set("No devices found")
             
@@ -1241,7 +1268,7 @@ class GuiApp:
             "Sound delay: the time from sending a MIDI note to hearing it. Measure it once with\n"
             "'Measure sound delay' (microphone next to the speaker); it is used for every session.\n\n"
             "Tempo from prediction (Dynamic and Hybrid): On = the tempo also moves during the step,\n"
-            "from the predicted foot strike read at 50, 65 and 80% of the step (Kalman filter).\n"
+            "from the predicted foot strike read at 40, 50, 65 and 80% of the step (Kalman filter).\n"
             "Off = the tempo follows the average of the last steps, as before.\n\n"
             "With the old firmware (no IMUs) alignment is always off."))
 
@@ -1380,7 +1407,12 @@ class GuiApp:
         self.live_data_buffer = []
         while not self.data_queue.empty():
             self.data_queue.get_nowait()
+        while not self.score_queue.empty():
+            self.score_queue.get_nowait()
         self.plotter.reset()
+        self.acc_plotter.reset()
+        self._acc_score = None
+        self.acc_text.set("Accuracy: waiting for steps...")
         # Pre-warm renderer so the first incoming packets do not pay the initial draw cost.
         try:
             self.canvas.draw()
@@ -1483,6 +1515,7 @@ class GuiApp:
             latency_ms=self._get_latency_ms(),
             start_steps=self._get_start_steps(),
             calibration_walk=getattr(self, "_calibration_walk", False),
+            score_callback=self.enqueue_score,
         )
         
         # Update UI state
@@ -1500,7 +1533,7 @@ class GuiApp:
         values = [f"{p.device} - {p.description}" for p in ports]
         self.port_combo['values'] = values
         if values:
-            self.port_combo.current(0)
+            self.port_combo.current(best_port_index(ports))
         else:
             self.port_combo.set("No devices found")
             
@@ -3233,6 +3266,9 @@ class GuiApp:
         if hasattr(self, 'plotter'):
             self.plotter.P = self.P
             self.plotter._style_axes(self.plotter.ax1, "LIVE BPM TRACE", "BPM", show_x=True)
+        if hasattr(self, 'acc_plotter'):
+            self.acc_plotter.P = self.P
+            self.acc_plotter.style()
         
         try:
             self.canvas.draw_idle()
@@ -3520,6 +3556,50 @@ class GuiApp:
         self.session_dir_queue.put(p)
     def enqueue_data(self, d):
         self.data_queue.put(d)
+        if d.get("e"):  # a step: its tempo accuracy for the accuracy panel
+            self.score_queue.put(("tempo", d.get("t"), d.get("s"), d.get("w")))
+
+    def enqueue_score(self, packet):
+        self.score_queue.put(("score", packet.get("t"), packet, None))
+
+    def refresh_accuracy(self):
+        """Live accuracy: the line above the plot and the STEP ACCURACY panel, updated on every step."""
+        changed = False
+        while not self.score_queue.empty():
+            kind, t, a, b = self.score_queue.get_nowait()
+            try:
+                seconds = _elapsed_to_seconds(t)
+            except Exception:
+                continue
+            if seconds is None or pd.isna(seconds):
+                continue
+            if kind == "tempo":
+                self.acc_plotter.add_tempo(seconds, a, b)
+            else:
+                self.acc_plotter.add_score(seconds, a)
+                self._acc_score = a
+            changed = True
+        if not changed:
+            return
+        ap = self.acc_plotter
+        pct = lambda v: "-" if v is None else f"{v:.0f}%"
+        lines = []
+        sc = getattr(self, "_acc_score", None)
+        if sc:
+            mp = ap.mean_all(ap.pred)
+            lines.append(f"Prediction ({sc.get('lead_ms', 80)} ms ahead, ±{sc.get('tol_ms', 30)} ms): "
+                         f"{pct(sc.get('both'))} hits  ·  R {pct(sc.get('right'))}  ·  L {pct(sc.get('left'))}"
+                         f"  ·  last 20 {pct(sc.get('recent'))}" + (f"  ·  per step {mp:.1f}%" if mp is not None else ""))
+        mt, mt20 = ap.mean_all(ap.tempo), ap.mean_last(ap.tempo)
+        if mt is not None:
+            lines.append(f"Tempo (song vs walking): {mt:.1f}%  ·  last 20 {mt20:.1f}%")
+        if lines:
+            self.acc_text.set("\n".join(lines))
+        try:
+            ap.update(x_min=self.ax1.get_xlim()[0])
+            self.canvas.draw_idle()
+        except Exception as e:
+            print(f"Accuracy plot error: {e}")
     
     def poll_status(self):
         """Checks for new status messages every 200ms."""
@@ -3552,7 +3632,9 @@ class GuiApp:
         """Updates the graph every 50ms (20 FPS)."""
         if not self.is_app_active: return
         
-        if self.current_session_dir: self.refresh_plot()
+        if self.current_session_dir:
+            self.refresh_plot()
+            self.refresh_accuracy()
         
         self.job_plot = self.root.after(50, self.poll_plot)
 
@@ -3586,12 +3668,10 @@ class GuiApp:
                 
                 if not new_values:
                     self.port_combo.set("No devices found")
-                elif current_selection not in new_values:
-                    # Current selected device disappeared, or first run
-                    if "No devices" in current_selection or current_selection == "":
-                         self.port_combo.current(0)
-                    else:
-                        self.port_combo.current(0)
+                elif current_selection not in new_values or is_bluetooth_port(current_selection):
+                    # Current device disappeared, first run, or a Bluetooth port is selected while
+                    # an ESP32 may have been plugged in: pick the ESP32's USB port
+                    self.port_combo.current(best_port_index(ports))
         except: pass
 
     def refresh_plot(self):

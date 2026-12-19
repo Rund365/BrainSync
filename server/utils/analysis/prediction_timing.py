@@ -180,9 +180,10 @@ def plot(out: Path, curves: dict, fsr: dict, events: pd.DataFrame | None, title:
         a.axhline(v["hit30"], color="0.45", ls=styles[(i + 1) % 4], lw=1.2)
         a.text(97, v["hit30"] - 4 - 4 * i, f"{name}: {v['hit30']:.0f}%", color="0.35", fontsize=9, ha="right")
     sm0 = curves[next(iter(curves))]
-    for n in ([] if chosen is None else chosen if isinstance(chosen, (list, tuple)) else [chosen]):
+    for j, n in enumerate([] if chosen is None else chosen if isinstance(chosen, (list, tuple)) else [chosen]):
         a.axvline(n, color="green", lw=1, alpha=0.6)
-        a.text(n - 1, 4, f"read at {n:.0f}%\n~{sm0.loc[n, 'lead_ms']:.0f} ms ahead", ha="right", fontsize=8, color="green")
+        a.text(n - 1, 4 + 12 * (j % 2), f"read at {n:.0f}%\n~{sm0.loc[n, 'lead_ms']:.0f} ms ahead", ha="right",
+               fontsize=8, color="green")
     if events is not None and len(events):
         for kind, e in events.groupby("event"):
             x = np.nanmedian(e["pct"])

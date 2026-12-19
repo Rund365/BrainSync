@@ -24,8 +24,8 @@ Branch: `imu-algorithm-improvements`.
   `STILL_STD_DPS = 2` (OURS, placeholder).
 - `utils/engine/sensor_health.py`: "stand still" warning.
 - `utils/analysis/allan_variance.py`: gyro noise (Woodman 2007 §5.1).
-- Docs: `Documentation/IMU_work_log_2026-11-12.md` (full detail),
-  `Documentation/IMU_sources_what_we_use.md`, `Documentation/Sabatini_2005_what_we_use.md`.
+- Docs: `Documentation/research/IMU_work_log_2026-11-12.md` (full detail),
+  `Documentation/research/IMU_sources_what_we_use.md`, `Documentation/research/Sabatini_2005_what_we_use.md`.
 - Not committed yet: HO event, standing-still check, sensor_health warning, allan_variance.py,
   the replay meta-bias change.
 

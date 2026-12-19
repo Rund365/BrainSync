@@ -15,10 +15,12 @@ class SubprocessManager:
     def __init__(self, midi_path, serial_port, manual_mode, manual_bpm, smoothing_window, stride, log_callback, session_dir_callback, data_callback=None, gui_sync_callback=None, session_name=None, alpha_up=None, alpha_down=None, hybrid_mode=False, random_mode=False, random_span=None, 
                  hybrid_lock_steps=None, hybrid_unlock_time=None, hybrid_stability_threshold=None, hybrid_unlock_threshold=None, random_gamified=None,
                  random_simple_threshold=None, random_simple_steps=None, random_simple_timeout=None, model_path=None, startup_mode=None, walk_steps=None,
-                 phase_align=None, latency_ms=None, start_steps=None, calibration_walk=False, tempo_at_pct=None):
+                 phase_align=None, latency_ms=None, start_steps=None, calibration_walk=False, tempo_at_pct=None,
+                 score_callback=None):
         self.log_callback = log_callback
         self.session_dir_callback = session_dir_callback
         self.data_callback = data_callback
+        self.score_callback = score_callback  # live prediction score after each step (SCORE_PACKET)
         self.gui_sync_callback = gui_sync_callback
         self.process = None
         self.running = False
@@ -174,6 +176,15 @@ class SubprocessManager:
                          except: pass
                      continue
                 
+                # Live prediction score after each FSR step (main.py _send_score)
+                if line.startswith("SCORE_PACKET:"):
+                    if self.score_callback:
+                        try:
+                            self.score_callback(json.loads(line.split(":", 1)[1]))
+                        except Exception:
+                            pass
+                    continue
+
                 # Check for GUI Sync Packet
                 if line.startswith("GUI_SYNC:"):
                     if self.gui_sync_callback:

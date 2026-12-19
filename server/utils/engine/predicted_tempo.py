@@ -22,8 +22,16 @@ stretches left out, see DROP there). Our choices, made on these recordings:
     heel-strike step against the FSR step: 22 ms). Q: the measured change of the pace per step is
     2.6 ms, but with that the filter lags ~3 s on top of the engine's own smoothing; 45 ms (300x)
     is used, inside a flat range of 100-1000x.
-  - PCT 50, 65, 80: three readings per step did better than one (75%: 20 of 26 pace changes sooner
-    than today, 4 later; 50/65/80: 23 sooner, 1 later).
+  - PCT 40, 50, 65, 80. Several readings did better than one (75%: 20 of 26 pace changes sooner
+    than today, 4 later; 50/65/80: 23 sooner, 1 later): each comes when the prediction has improved,
+    weighed by its own uncertainty. 40 % is the earliest point where the prediction knows more than
+    the rhythm (a pace change of >= 6 BPM shows in 43-48 % of the steps at 40-45 % of the step, against
+    25-32 % at 5-30 %; 10.12 and 06.12); readings from 30-35 % reached a new pace later, 40/50/65/80
+    as soon as 50/65/80. Reading at every sample (each reading replacing the last) made the steady
+    tempo closer (1.69 against 1.77 BPM) but reached new paces 0.1-0.2 s later; moving the music at
+    once to a reading 4-6 BPM away (35-60 %) was later and half the jumps were false or the wrong
+    way. Even the FSR pair tempo with no smoothing takes 2.5-3 s to settle on a new pace (the walker
+    changes over several steps), so the readings can save at most a few hundred ms.
   - The IMU heel-strike steps fed all the time did not help (as many or fewer pace changes
     sooner), so they only stand in for a silent FSR.
   - Result against today (receiver average + LGBM): the music reached a new pace sooner in 23 of 26
@@ -33,7 +41,7 @@ Off unless main.py is run with --tempo-at-pct.
 """
 from statistics import mean, median
 
-PCT = (50.0, 65.0, 80.0)
+PCT = (40.0, 50.0, 65.0, 80.0)
 STEP_OK_S = (0.30, 1.20)  # a step outside this is not walking: the filter restarts
 FSR_SD_S = 0.024  # measured spread of an FSR step around the walking pace (10.12)
 IMU_SD_S = 0.024  # an IMU heel-strike step differs from the FSR step by 22 ms (sd, 10.12): weighed like one

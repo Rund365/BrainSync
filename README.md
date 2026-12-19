@@ -1,700 +1,215 @@
-# 🎵 Brain-Music Research Platform
+# BrainSync 2.0
 
-**Real-time music synchronization system for gait cueing research**
+Music that follows a walker. A pressure sensor (FSR) under each heel and a motion sensor (IMU) on
+each shoe tell the PC when the feet land; the PC plays a MIDI song whose tempo follows the walking
+pace, and moves the tempo **during** each step, from a prediction of when the foot will land.
 
-A neuro-adaptive music controller that synchronizes music tempo to walking cadence in real-time, developed for investigating music-based gait cueing strategies and rhythmic auditory stimulation research.
-
-**Developed by:** Sleeman Nabwani, Rund Subih & Samir Zarka  
-**Supervised by:** Professor Eitan Globerson  
-**Institution:** ICST - The Interdisciplinary Center for Smart Technologies, Technion  
+**Developed by:** Sleeman Nabwani, Rund Subih & Samir Zarka (BrainSync 1.0), and the BrainSync 2.0
+team (IMU work) · **Supervised by:** Professor Eitan Globerson · **Institution:** ICST, Technion ·
 **Course:** IoT Project 236333
 
----
-
-## 🦶 BrainSync 2.0 – beat on the heel strike (branch `imu-hardware-test`)
-
-**Goal:** the music's beat should sound at the moment the heel touches the ground. The FSR in each heel is the ground truth; the FSRs plus a BNO055 IMU on each shoe sole are used to predict the next heel strike.
-
-How it works, section by section, with the source of every method: [`Documentation/HOW_IT_WORKS.md`](Documentation/HOW_IT_WORKS.md). How to use it: [`Documentation/MANUAL.md`](Documentation/MANUAL.md).
-
-### Where each part of the algorithm lives
-
-| Stage | What it does | Code |
-|---|---|---|
-| Firmware, shoes | FSR step/lift detection (threshold + hysteresis), IMU sampling at 100 Hz, ESP-NOW | [`ESP32/step_detection_sketch`](ESP32/step_detection_sketch/step_detection_sketch.ino) |
-| Firmware, receiver | Relays everything to the PC over serial (921600 baud) | [`ESP32/step_receiver_sketch`](ESP32/step_receiver_sketch/step_receiver_sketch.ino) |
-| Clock sync, parsing | Shoe clock → PC clock, raw → physical units | [`server/utils/hardware/sensor_stream.py`](server/utils/hardware/sensor_stream.py) |
-| IMU calibration | Axis of each IMU measured from a calibration walk (gaitmap); gyro zero point from standing still at every session start | [`server/utils/gait/calibration.py`](server/utils/gait/calibration.py), [`server/utils/analysis/calibrate_imus.py`](server/utils/analysis/calibrate_imus.py) |
-| Gait events | Heel-off, toe-off, mid-swing and heel strike from the foot's rotation speed (Sabatini et al. 2005, 30 °/s thresholds) | [`server/utils/gait/events.py`](server/utils/gait/events.py) |
-| Strike prediction | Next heel strike from the step rhythm, toe-off and mid-swing, weighted by accuracy | [`server/utils/prediction_model/strike_predictor.py`](server/utils/prediction_model/strike_predictor.py) |
-| Tempo and phase alignment | Base tempo from the last 8 steps, PI controller that moves the beat onto the predicted strike | [`server/utils/engine/phase_controller.py`](server/utils/engine/phase_controller.py) |
-| Glue | Runs a session, logs everything | [`server/main.py`](server/main.py), [`server/utils/engine/strike_tracking.py`](server/utils/engine/strike_tracking.py) |
-
-### Running a session
-
-1. `setup/Windows/dev/setup_env.bat` once (Linux/Mac: `setup/Linux_Mac/dev/setup_env.sh`), then `start_app.bat`.
-2. In the GUI: choose the serial port and press **CALIBRATE WEIGHT** while standing. Once per mounting press **CALIBRATE IMUs** and do the calibration walk. Then **Start**; every session begins with 5 s of standing still.
-3. Every session is saved in `server/logs/<name>/session_<date>_<time>/`.
-
-**Prediction-only test (music does not follow the walker):**
-
-| Test | GUI setting | Command line |
-|---|---|---|
-| Constant tempo | Mode **Manual**, fixed BPM, *Align beats* = Off | `python main.py --manual --bpm 110 --phase-align off` |
-| Tempo change every 15–20 s | Mode **Random**, simple, timeout 15–20 s, *Align beats* = Off | — |
-
-The strike predictor runs and logs in every mode, so its accuracy can be measured against the FSR without the music reacting.
-
-### Files in a session folder
-
-| File | Contents |
+| | |
 |---|---|
-| `strikes.csv` | Every FSR heel strike (time, foot, step interval, FSR value) |
-| `gait_events.csv` | FSR lifts, IMU toe-off and mid-swing events |
-| `imu_data.csv` | Raw IMU samples, both feet, 100 Hz |
-| `predictions.csv` | Every prediction of the next strike, by method |
-| `beats.csv` | Every beat played and the tempo at that moment |
-| `phase_errors.csv` | Beat heard minus heel strike, per step (alignment on) |
-| `meta.json` | Settings and the IMU calibration result |
-
-### Analysis
-
-- `server/utils/analysis/session_report.py` – full report of a session
-- `server/utils/analysis/alignment_plot.py` – beat vs. heel strike, one graph per session
-- `server/utils/analysis/replay_events.py` – runs a recorded session through the detection code again and compares with the FSR
-- `server/utils/analysis/prediction_comparison.py` – prediction of the next landing: ours next to Zank et al. 2013
-- `server/utils/analysis/calibrate_imus.py` – IMU calibration from a calibration walk; `--check` tells whether an IMU has moved
-- `server/tests/` – unit tests (`python -m pytest server/tests`)
-
-### Known issues (Nov 2026)
-
-- The two IMUs are swapped relative to the FSR feet (IMU at address 0x29 sits on the right foot). Being fixed in firmware.
-- The IMU mounting is loose; a rigid mount is being made.
+| How it works, every part with its sources | [`Documentation/HOW_IT_WORKS.md`](Documentation/HOW_IT_WORKS.md) |
+| What to do, step by step (install, calibrate, record, analyse) | [`Documentation/MANUAL.md`](Documentation/MANUAL.md) |
+| Latest results (10.12 recordings) | [`Documentation/results/prediction_timing_10-12/`](Documentation/results/prediction_timing_10-12/README.md) |
 
 ---
 
-## 📋 Table of Contents
-
-- [Overview](#-overview)
-- [System Architecture](#-system-architecture)
-- [Key Features](#-key-features)
-- [Hardware Components](#-hardware-components)
-- [Software Modes](#-software-modes)
-- [Installation](#-installation)
-- [Quick Start](#-quick-start)
-- [Usage Guide](#-usage-guide)
-- [Machine Learning Pipeline](#-machine-learning-pipeline)
-- [Project Structure](#-project-structure)
-
----
-
-## 🎯 Overview
-
-This system provides a **research platform** for investigating music-based gait cueing and rhythmic auditory stimulation. It enables tempo alignment between music and walking pace, supporting controlled evaluation of synchronization strategies and their potential therapeutic value.
-
-### What It Does
-
-1. **Detects Steps**: Force-sensitive resistors (FSRs) on each foot detect when steps occur
-2. **Calculates BPM**: ESP32 microcontroller measures step intervals and computes walking cadence
-3. **Adjusts Music**: Python backend modifies MIDI playback speed to match user's walking pace
-4. **Predicts Smoothly**: LightGBM machine learning model anticipates tempo changes for jitter-free transitions
-5. **Logs Everything**: Records high-resolution data for research analysis
-
-### Use Cases
-
-- **Gait Research**: Investigate rhythmic auditory cueing for gait improvement
-- **Gait Analysis**: Study walking patterns and variability
-- **Tempo Entrainment**: Research music-movement synchronization
-- **Rehabilitation**: Provide real-time auditory feedback during walking therapy
-
----
-
-## 🏗️ System Architecture
+## 1. How it works in one minute
 
 ```
-┌─────────────────────────────────────────────────────────────────────┐
-│                        HARDWARE LAYER                                │
-├─────────────────┬──────────────────┬────────────────────────────────┤
-│  FSR Sensors    │   ESP32 Sender   │    ESP32 Receiver              │
-│  (Left/Right)   │   (On Foot)      │    (Stationary)                │
-│                 │                  │                                │
-│  • Resistance   │  • Read voltage  │  • Receive via ESP-NOW         │
-│    varies with  │  • Detect steps  │  • Calculate BPM               │
-│    pressure     │  • ESP-NOW TX    │  • Serial → Python             │
-└─────────────────┴──────────────────┴────────────────────────────────┘
-                           ↓ ESP-NOW (Wireless)
-                           ↓ Serial (USB)
-┌─────────────────────────────────────────────────────────────────────┐
-│                     PYTHON BACKEND (main.py)                         │
-├─────────────────┬──────────────────┬────────────────────────────────┤
-│  Serial Comms   │  BPM Engine      │    MIDI Player                 │
-│                 │                  │                                │
-│  • Read steps   │  • Mode logic    │  • Load MIDI files             │
-│  • Parse data   │  • Smoothing     │  • Tempo scaling               │
-│  • Commands     │  • ML prediction │  • Playback sync               │
-└─────────────────┴──────────────────┴────────────────────────────────┘
-                           ↓
-┌─────────────────────────────────────────────────────────────────────┐
-│                     GUI APPLICATION (gui_app.py)                     │
-├─────────────────┬──────────────────┬────────────────────────────────┤
-│  Live Monitor   │  Session Mgmt    │    Analysis & Training         │
-│                 │                  │                                │
-│  • Real-time    │  • Start/Stop    │  • View session plots          │
-│    BPM graph    │  • Logging       │  • Train ML models             │
-│  • Mode control │  • Export data   │  • Generate augmented data     │
-└─────────────────┴──────────────────┴────────────────────────────────┘
+ shoe (sender ESP32)              receiver ESP32            PC (server/)
+ FSR under each heel  ─┐  ESP-NOW                USB       gait events ─► prediction of the next landing
+ IMU on each shoe     ─┴────────────► forwards ─────────►  FSR steps   ─► tempo filter ─► MIDI player
+ 100 Hz, time-stamped                 every line           (main.py)        (Kalman)       (the music)
 ```
 
-### Communication Flow
+- **The FSR** says "the heel is down now". It is exact but comes too late to act on.
+- **The IMU** shows the foot in the air: when it lifts, how high it goes, how fast it comes down.
+  From that the PC predicts when the foot will land, before it lands.
+- **The music's tempo** follows the walking pace. It changes at every FSR step and also during the
+  step, at 40, 50, 65 and 80 % of it, from the prediction.
+- **Beat alignment is off**: the beat is not placed on the heel strike; only the tempo follows.
 
-1. **FSR Sensors** → Resistance changes with pressure → Voltage divider circuit → ESP32 reads voltage
-2. **ESP32 Sender** → Detects steps, measures intervals → **ESP-NOW** (wireless, <10ms latency)
-3. **ESP32 Receiver** → Calculates instant BPM → **Serial USB**
-4. **Python Backend** → Processes BPM, runs mode logic, adjusts MIDI tempo
-5. **GUI Application** → Real-time visualization and session management
+### One step, from one landing to the next
 
----
+The step starts when the other foot lands (0 %) and ends when this foot lands (100 %). Times are
+the median step on 10.12 (540 ms); everything scales with the pace.
 
-## ✨ Key Features
+| When | Into the step | The foot | The prediction | The tempo |
+|---|---|---|---|---|
+| 0 ms | 0 % | the other foot lands (FSR) | learns from that landing; the target is now this foot | the filter takes the real step |
+| ~55 ms | 10 % | toe-off | rhythm and gait events (B0-B5) | |
+| ~190 ms | 35 % | top of the arc | the early foot-path model (B8E) takes over | |
+| ~215 ms | 40 % | coming over | | **first reading: the tempo starts moving** |
+| ~270 ms | 50 % | | | second reading |
+| ~290 ms | 54 % | | the late foot-path model (B8) takes over | |
+| ~340 ms | 63 % | mid-swing | | |
+| ~350 ms | 65 % | | | third reading |
+| ~430 ms | 80 % | coming down | | last reading |
+| 540 ms | 100 % | this foot lands (FSR) | learns; every 5 landings both models retrain | the filter takes the real step |
 
-### 🎵 **Real-Time Music Synchronization**
-- Instant tempo adjustment to match walking cadence
-- Multiple operational modes (Dynamic, Hybrid, Random, Manual)
-- Smooth tempo transitions using exponential smoothing
-- Sprint boost for rapid acceleration detection
+### The prediction (`server/utils/prediction_model/strike_predictor.py`)
+- **Estimates of the next landing:**
+  - B0, the rhythm: last landing + the usual step;
+  - B1-B5, gait events of the swinging foot (toe-off, mid-swing, lift, top, fall) + the usual delay
+    from that event to the landing (Sabatini et al. 2005 for the events);
+  - B8E and B8, the foot's path: two LightGBM models read the swinging foot every 10 ms (height,
+    vertical speed, top so far, time since the top, time to touchdown, angle, turning rate,
+    acceleration) and the pace (how far into the step, the last steps), and say how long is left.
+- **Combining:** far from the landing, the estimates are averaged, each weighted by its recent
+  accuracy; from about 450 ms before the landing B8E gives the answer, from 250 ms B8.
+- **Learning:** every FSR strike is the true landing time. The delays and step times update, and
+  the swing just ended becomes training rows for B8 / B8E. The models keep the last 3000 rows
+  (about 60 steps) and retrain every 5 landings, in the main loop (about 35 ms).
+- **Between sessions:** the rows are saved at every stop (`server/foot_path_rows.npz`) and loaded
+  at the next start. A PC with none starts from the 06.12 walks (`server/foot_path_start.npz`).
+- **A silent FSR** (cable out for 2.5 s): that foot learns from its IMU heel strike instead.
 
-### 🤖 **Machine Learning Prediction**
-- **LightGBM** regression model for next-step BPM prediction
-- Trained on 180+ real walking sessions
-- Reduces jitter and anticipates tempo changes
-- Optuna hyperparameter optimization for best performance
-- User-specific calibration ("User Head") for personalized prediction per user
+### The tempo (`server/utils/engine/predicted_tempo.py`, GUI "Tempo from prediction")
+- One Kalman filter on the step time (Rund's design): every FSR step is a measurement, and so is
+  the predicted step at 40, 50, 65 and 80 % of each step, weighted by how sure the prediction is.
+- 40 % is the earliest point where the prediction knows more than the rhythm (before that the foot
+  has lifted, but its swing does not show yet how long the step will be).
+- The music glides to the filter's tempo (it never jumps).
+- With the switch off, the tempo is the receiver's average of the last steps, blended with the
+  LightGBM tempo model of BrainSync 1.0.
 
-### 🎮 **Control Interface**
-- Professional dark/light theme GUI
-- Real-time BPM monitoring with live plot
-- Manual tempo override with slider
-- Session management (start, stop, calibrate)
-- Mode configuration (Random, Hybrid, Dynamic, Manual)
+## 2. Results (10.12 recordings, replayed through the live code)
 
-### 📊 **Research Data Collection**
-- High-resolution CSV logging (timestamp, BPM, step intervals)
-- Automatic post-session visualization (PDF + PNG)
-- Session metadata (run type, smoothing, stride)
-- Batch analysis and training on multiple sessions
+| | Code of 06.12 | Now |
+|---|---|---|
+| Landing predicted within ±30 ms, 80 ms before it | 86 % | **95.6 %** |
+| The same, with no stretch left out | 81 % | 92.7 % |
+| Within ±30 ms at 40 / 50 / 65 / 80 % of the step | 58 / 57 / 67 / 81 % | **70 / 75 / 78 / 89 %** |
+| Step tempo within ±2 BPM, read at 40 / 50 / 65 / 80 % | 54 / 47 / 61 / 76 % | 62 / 69 / 70 / 84 % |
+| Music vs walking pace, steady walking | 1.88 BPM | 1.79 BPM |
+| New pace reached after a change | 3.76 s | 3.52 s (sooner in 23 of 26 changes) |
 
-### 🔧 **Hardware Flexibility**
-- Per-sensor calibration for FSR variability
-- Adjustable pressure thresholds and hysteresis
-- Serial port auto-detection
-- Low-latency ESP-NOW wireless protocol
+4 sessions, 1536 strikes; stretches with hardware faults left out. Tom's curve (accuracy against
+the point in the step), the parts, and how it was measured:
+[`Documentation/results/prediction_timing_10-12/`](Documentation/results/prediction_timing_10-12/README.md).
 
-### 🧪 **Data Augmentation**
-- Time warping (simulate speed variations)
-- Gaussian noise (sensor variability)
-- Parameter augmentation (generate new stride/window combinations)
-- Expands training dataset for better model generalization
+The limit is the walker: even a tempo taken straight from the steps with no smoothing needs
+2.5-3 s to settle on a new pace, because people change pace over several steps.
 
----
+## 3. Set up a PC (Windows)
 
-## 🔌 Hardware Components
+1. **Code:** `git clone https://github.com/Rund365/BrainSync.git`, then `git switch diar_improvments`
+   (or the branch in use).
+2. **Python:** run `setup\Windows\dev\setup_env.bat` once. It finds or installs Python 3.10-3.12,
+   creates `.venv`, installs `requirements.txt` and checks the result. Linux/Mac:
+   `setup/Linux_Mac/dev/setup_env.sh`.
+3. **Start the app:** `setup\Windows\dev\start_app.bat`.
 
-### Required Components
+### Firmware (once per board, Arduino IDE 2)
+1. In the Arduino IDE: File → Preferences → *Additional boards manager URLs*:
+   `https://espressif.github.io/arduino-esp32/package_esp32_index.json`; then Boards Manager →
+   install **esp32 by Espressif Systems**. Board: **ESP32 Dev Module**. No other libraries.
+2. USB driver if Windows does not show a COM port: CP210x (Silicon Labs) or CH340 (WCH).
+3. Upload (→ button; hold BOOT if it hangs on `Connecting...`):
 
-| Component | Quantity | Purpose |
-|-----------|----------|---------|
-| **ESP32 DevKit** | 2 | Sender (foot) + Receiver (stationary) |
-| **FSR 406** (Force Sensitive Resistor) | 2 | Left and right foot pressure detection |
-| **2kΩ Resistors** | 2 | Voltage divider for FSR reading |
-| **Jumper Wires** | ~10 | Connections |
-| **Micro USB Cables** | 2 | Power and serial communication |
-| **Power Bank** | 1 | Portable power for sender ESP32 |
-| **Computer** | 1 | Python backend and GUI |
+| Sketch | Board |
+|---|---|
+| `ESP32/step_detection_sketch` | the shoe board (FSRs, IMUs, buttons) |
+| `ESP32/step_receiver_sketch` | the board on the PC's USB |
+| `ESP32/step_usb_sketch` | instead of both: the shoe board straight on USB, no receiver |
+| `ESP32/Get_MAC_Address`, `Unit Tests/hardware_pin_check` | checks |
 
-### Circuit Diagram
+The two sketches pair by MAC address: `receiverMac` in the sender sketch, `senderMac` in the
+receiver sketch (now Tom's boards: sender `f4:65:0b:55:bf:08`, receiver `0c:dc:7e:62:0c:c8`).
+Read a board's MAC with `Get_MAC_Address` (Serial Monitor, 115200).
 
-![Circuit Diagram](Documentation/connection%20diagram/circuit_image.png)
+Wiring the sender sketch expects: FSR right GPIO 33, left GPIO 32; both BNO055 on SDA 21 / SCL 22,
+right at 0x28 (ADR to GND), left at 0x29 (ADR to 3.3 V); buttons on GPIO 25 / 26. Diagram:
+`Documentation/hardware/connection diagram/`.
 
-See `Documentation/connection diagram/circuit_image.png` for full wiring diagram.
+### Once per mounting
+1. **CALIBRATE WEIGHT**, standing on both feet (FSR thresholds).
+2. **CALIBRATE IMUs** and walk: stand 5 s, about 20 steps straight, stand 5 s
+   (`server/imu_calibration.json`). Again whenever an IMU is moved.
 
-### ESP-NOW Pairing
+## 4. Run a session
 
-1. Upload `ESP32/Get_MAC_Address/Get_MAC_Address.ino` to both ESP32s
-2. Note the MAC addresses
-3. Update `step_detection_sketch.ino` line 7: `receiverMac[] = {0xfc, 0xb4, ...}`
-4. Update `step_receiver_sketch.ino` line 16: `senderMac[] = {0xfc, 0xb4, ...}`
+In the GUI: pick the COM port (chosen automatically), the mode, then **Start**. Every session
+starts with 5 s of standing still.
 
----
+| Setting | For the tempo experiments |
+|---|---|
+| Mode | **Dynamic** (or Hybrid) |
+| Align beats | **Off** |
+| Tempo from prediction | **On** (Off once, to compare with the old tempo) |
 
-## Software Modes
+The other modes: **Manual** (fixed tempo), **Random** (a new target tempo every few steps or
+seconds), **Hybrid** (follows the walker, holds the tempo while the pace is steady). The music does
+not react to the steps in Manual and Random.
 
-The system supports **4 operational modes** + prediction configuration for different research scenarios:
+The GUI shows the tempo and, after every step, whether the prediction was within ±30 ms.
 
-### 1️⃣ **Dynamic Mode** (Default)
-**Real-time walking synchronization**
-
-- Music tempo **continuously follows** walking cadence
-- Smooth acceleration and deceleration
-- Sprint boost: Faster tempo increase when BPM spike detected
-- Safety decay: Music slows if no steps detected
-
-**Use Case:** Natural walking with responsive music feedback
-
----
-
-### 2️⃣ **Hybrid Mode**
-**Smart cruise control**
-
-- Starts in **Dynamic Mode** (following walker)
-- **Locks** to music BPM after detecting **stable pace** (5 consecutive steps within ±5 BPM)
-- **Unlocks** immediately if walker deviates >10 BPM from locked tempo
-- Returns to Dynamic Mode after unlock
-
-**Configurable Parameters:**
-- Lock Steps: 2-20 (default: 5)
-- Stability Threshold: 1-10 BPM (default: 5)
-- Unlock Threshold: 5-50 BPM (default: 10)
-
-**Use Case:** Encourage steady-state walking while allowing freedom to change pace
-
----
-
-### 3️⃣ **Random Mode**
-**Gamified tempo challenges**
-
-Two sub-modes:
-
-#### **Simple Mode (Step-Based):**
-- System picks random target BPM (±20% of song BPM)
-- Walker must match within ±5 BPM for 5 consecutive steps
-- Success → New random target assigned
-
-#### **Gamified Mode (Time-Based):**
-- 10-second timer per target
-- Success = Match tempo before timeout
-- Failure = Pick new target + reset timer
-
-**Configurable Parameters:**
-- Difficulty: ±10% to ±50% (default: ±20%)
-- Match Steps: 2-50 (default: 5)
-- Match Threshold: 1-10 BPM (default: 5)
-- Timeout: 5-60 seconds (default: 15)
-
-**Use Case:** Gait variability training, engagement, adherence
-
----
-
-### 4️⃣ **Manual Mode**
-**Therapist override**
-
-- Music tempo set by therapist via GUI slider (40-240 BPM)
-- Steps still recorded, but do NOT affect tempo
-- Useful for controlled experiments or when walker cannot generate steps
-
-**Use Case:** Baseline measurements, fixed-tempo trials
-
----
-
-### ⚙️ **Prediction Configuration**
-**ML-assisted smoothing with user personalization**
-
-- LightGBM model predicts next-step BPM based on:
-  - Last 4 walking BPM values (lag features)
-  - Last 4 instant BPM values (raw step intervals)
-  - Smoothing window, stride, run type metadata
-- Reduces jitter and anticipates tempo changes
-- Can be enabled/disabled per session
-- **User Head**: Train a personalized model for specific users to improve prediction accuracy based on their walking patterns
-
-**Use Case:** Smoother experience for users sensitive to tempo fluctuations
-
----
-
-## 📦 Installation
-
-### Prerequisites
-
-**Required:**
-- **Python 3.8+** installed and added to PATH
-
-**macOS Additional Requirement:**
-- **Homebrew** is required to install tkinter (GUI library)
-```bash
-# Install Homebrew first
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-
-# Install Python with tkinter support
-brew install python python-tk
+Command line (from `server/`, with the venv):
 ```
-
----
-
-### Option 1: 🚀 **Standalone Application (⚠️ Under Development)**
-
-> **⚠️ WARNING**: Compiled/standalone mode is currently **under development** and **not ready for use**. Please use **Option 2 (Run from Source)** below.
-
-Build scripts are available but the compiled application is not yet fully functional:
-
-#### Windows:
-```batch
-cd setup\Windows
-build_app.bat
+python main.py --serial-port COM5 --phase-align off --tempo-at-pct 40,50,65,80
+python main.py --serial-port COM5 --phase-align off                      # old tempo, to compare
+python main.py --manual --bpm 110 --phase-align off --serial-port COM5   # fixed tempo
 ```
+`python main.py --help` lists every option (`--simulate` runs a simulated walker, no hardware).
 
-#### Linux/macOS:
-```bash
-cd setup/Linux_Mac
-chmod +x build_app.sh
-./build_app.sh
-```
+Sessions are saved in `server/logs/<name>/session_<date>_<time>/`: `imu_data.csv`, `strikes.csv`,
+`gait_events.csv`, `predictions.csv`, `predicted_tempo.csv`, `beats.csv`, `session_data.csv`,
+`meta.json` (settings, calibration, live score) and `session_log.txt`.
 
-**Status:** Work in progress. Use run from source instead.
+## 5. After the sessions (from `server/`)
 
----
+| Question | Command |
+|---|---|
+| Tom's curve and the tempo, old code vs new, on recordings | `python utils/analysis/replay_live.py logs/<name>/session_* --report <folder>` |
+| The prediction step by step, one session | `python utils/analysis/prediction_accuracy_plot.py logs/<name>/session_<...>` |
+| The tempo step by step, one session | `python utils/analysis/step_accuracy_plot.py logs/<name>/session_<...>` |
+| Full report of one session | `python utils/analysis/session_report.py logs/<name>/session_<...>` |
+| IMU events against the FSR | `python utils/analysis/replay_events.py logs/<name>/session_* --vs-fsr` |
+| Has an IMU moved since the calibration? | `python utils/analysis/calibrate_imus.py logs/<name>/session_<...> --check` |
+| Rebuild the foot-path start file | `python utils/analysis/train_foot_path.py <walks, oldest first>` |
+| Tests | `python -m unittest tests.test_imu_pipeline` |
 
-### Option 2: 🐍 **Run from Source (✅ Recommended)**
+`replay_live.py` runs recordings through the current code on a fake clock, exactly as the app runs
+them, so a change can be judged on old recordings without walking again.
 
-**This is the primary and recommended way to run the application.**
-
-#### Windows:
-```batch
-cd setup\Windows\dev
-setup_env.bat      # First time: Create venv + install dependencies
-start_app.bat      # Run the GUI application
-```
-
-#### Linux/macOS:
-```bash
-cd setup/Linux_Mac/dev
-chmod +x setup_env.sh start_app.sh
-./setup_env.sh     # First time: Create venv + install dependencies
-./start_app.sh     # Run the GUI application
-```
-
----
-
-### Dependencies
-
-**Python Libraries** (auto-installed by setup scripts):
-```
-pandas, matplotlib, pyserial, numpy, mido, python-rtmidi
-scikit-learn, lightgbm, optuna, plotly, kaleido, joblib, Pillow
-```
-
-**Arduino Libraries** (for ESP32 firmware):
-```
-WiFi, esp_wifi, esp_now
-```
-
----
-
-## 🚀 Quick Start
-
-### 1. **Flash ESP32 Firmware**
-
-#### Sender ESP32 (On Foot):
-1. Open `ESP32/step_detection_sketch/step_detection_sketch.ino` in Arduino IDE
-2. Update `receiverMac[]` with receiver's MAC address (line 7)
-3. Upload to ESP32 #1
-
-#### Receiver ESP32 (Stationary):
-1. Open `ESP32/step_receiver_sketch/step_receiver_sketch.ino` in Arduino IDE
-2. Update `senderMac[]` with sender's MAC address (line 16)
-3. Upload to ESP32 #2
-
-### 2. **Connect Hardware**
-
-1. Assemble FSR circuits (see [Circuit Diagram](#circuit-diagram))
-2. Connect sender ESP32 to FSRs and power bank
-3. Connect receiver ESP32 to computer via micro USB
-4. Note the COM port (e.g., COM3 on Windows, /dev/ttyUSB0 on Linux)
-
-### 3. **Launch GUI**
-
-**Standalone:**
-```bash
-./dist/BrainMusicSync/BrainMusicSync.exe   # Windows
-./dist/BrainMusicSync/BrainMusicSync       # Linux/Mac
-```
-
-**From Source:**
-```bash
-cd setup/Windows/dev && start_app.bat      # Windows
-cd setup/Linux_Mac/dev && ./start_app.sh   # Linux/Mac
-```
-
-### 4. **Start a Session**
-
-1. **Select MIDI File**: Click "Browse" in GUI (default: `Technion_March1.mid`)
-2. **Select COM Port**: Choose receiver ESP32 port from dropdown
-3. **Choose Mode**: Dynamic (default), Hybrid, Random, or Manual
-4. **Configure Settings**:
-   - Session Name: Custom folder name (default: timestamp)
-   - Smoothing Window: 1-10 steps (default: 3)
-   - Update Stride: 1-5 steps (default: 1)
-5. **Calibrate Weight** (Optional): Click "Calibrate Weight" and stand on sensors for 3 seconds
-6. **Click "START SESSION"**: Music begins, live BPM plot appears
-7. **Walk**: Music adjusts to your pace in real-time
-8. **Click "STOP SESSION"**: Data saved to `server/logs/[SessionName]/`
-
----
-
-## 📖 Usage Guide
-
-### GUI Overview
-
-The application has **4 main tabs**:
-
-#### 1. **Live Monitor Tab**
-- **Real-time BPM plot**: Shows walking BPM (blue) and music tempo (orange) over time
-- **Current BPM display**: Large numeric indicator
-- **Session controls**: Start, Stop, Calibrate
-- **Mode selector**: Choose operational mode
-- **Manual slider**: Adjust tempo in Manual Mode
-
-#### 2. **Mode Settings Tab**
-
-**Random Mode Settings:**
-- **Difficulty Span**: ±10% to ±50%
-- **Gamified Mode**: Enable/disable time-based challenges
-- **Match Steps**: 2-50 steps
-- **Match Threshold**: 1-10 BPM
-- **Timeout**: 5-60 seconds
-
-**Hybrid Mode Settings:**
-- **Lock Steps**: 2-20 consecutive stable steps
-- **Stability Threshold**: 1-10 BPM variation to consider "stable"
-- **Unlock Threshold**: 5-50 BPM deviation to trigger unlock
-
-**Advanced Settings:**
-- **Climbing (Speed Up)**: 0.01-1.0 (default: 0.10) - how fast music accelerates
-- **Cascading (Slow Down)**: 0.01-1.0 (default: 0.05) - how fast music decelerates
-- **Smoothing Window**: 1-10 steps (default: 3) - BPM averaging window
-- **Update Stride**: 1-5 steps (default: 1) - update frequency
-- **Prediction Model**: Select base model or user-specific calibration (User Head)
-- **Calibration Margin**: Pressure threshold margin (default: 200)
-
-#### 3. **Analysis Tab**
-- **Session Browser**: View all recorded sessions by folder
-- **Session Details**: Metadata (duration, steps, avg BPM, run type)
-- **Post-Session Plot**: Zoomable, pannable BPM graph with step markers
-- **Export**: Generate PDF report
-- **Delete**: Remove sessions or entire folders
-
-#### 4. **Model Learning Tab**
-- **Training**: Select sessions and train LightGBM model (Fast, Deep, or Optuna presets)
-- **Augmentation**: Generate synthetic training data (time warping, noise, parameter variation)
-- **Results**: View learning curves, feature importance, parameter optimization
-- **User Head Training**: Train personalized model for specific user
-
----
-
-### Command-Line Interface
-
-The backend engine can also run standalone:
-
-```bash
-python server/main.py [midi_file] [options]
-
-Options:
-  --serial-port COM3           Serial port for ESP32
-  --manual                     Start in manual mode
-  --bpm 120                    Set fixed BPM (manual mode)
-  --smoothing 3                Smoothing window (steps)
-  --stride 1                   Update stride (steps)
-  --session-name "Test01"      Custom session name
-  --alpha-up 0.1               Acceleration smoothing
-  --alpha-down 0.05            Deceleration smoothing
-  --disable-prediction         Disable ML model
-  --model-path path/to/model   Custom model file
-  --hybrid                     Enable hybrid mode
-```
-
-**Example:**
-```bash
-python server/main.py midi_files/Technion_March1.mid --serial-port COM5 --hybrid --smoothing 5
-```
-
----
-
-### Session Data Files
-
-Each session creates a folder: `server/logs/[SessionName]/`
-
-**Contents:**
-- `session_data.csv`: Timestamped BPM data
-  ```csv
-  elapsed_time,instant_bpm,walking_bpm,current_bpm_music,interval,smoothing_window,stride,run_type
-  0.234,125.3,124.1,122.5,0.479,3,1,dynamic
-  ```
-- `session_log.txt`: Event log (mode changes, calibrations, errors)
-- `BPM_plot.png`: Post-session visualization
-- `BPM_plot.pdf`: High-resolution PDF export
-
-**Metadata Header (first 4 lines of CSV):**
-```csv
-# run_type: dynamic
-# stride: 1
-# smoothing_window: 3
-# session_name: 2026-01-23_14-32-18
-```
-
----
-
-## 🧠 Machine Learning Pipeline
-
-### Training Workflow
-
-1. **Collect Data**: Run walking sessions, log to CSV
-2. **Data Filtering**:
-   - Remove sessions with <20 steps
-   - Remove invalid BPM values (outliers, zeros)
-3. **Feature Engineering**:
-   - Create lag features: last 4 walking BPM values
-   - Create lag features: last 4 instant BPM values
-   - Add metadata: smoothing_window, stride, run_type (encoded)
-4. **Data Augmentation** (optional):
-   - Time warping: Stretch/compress time series (±10%)
-   - Gaussian noise: Add sensor variability (σ=2)
-   - Parameter augmentation: Generate new stride/window combinations
-5. **Model Training**:
-   - Split: 80% train, 20% test
-   - Presets: Fast (200 trees), Deep (300 trees), Optuna (tuned)
-   - Evaluation: RMSE, MAE, R² on held-out test set
-6. **Model Selection**: Best model (by R²) automatically saved
-7. **Deployment**: Model loaded by `LGBM_predictor.py` for real-time prediction
-
-### Training via GUI
-
-1. Navigate to **Model Learning** tab
-2. Select training sessions (or folders)
-3. Choose preset:
-   - **Fast**: Quick training (~1 min)
-   - **Deep**: More iterations (~3 min)
-   - **Optuna**: Hyperparameter optimization (~10-30 min, 100 trials)
-4. Click **"Start Training"**
-5. View results: Learning curves, feature importance, predictions
-6. Trained model saved to `server/utils/prediction_model/results/models/lgbm_model.joblib`
-
-### Data Augmentation
-
-**Generate Synthetic Sessions:**
-
-**Via GUI:**
-1. Navigate to **Model Learning** tab → **Data Augmentation** section
-2. Select source sessions or folders
-3. Click **"Generate Augmented Data"**
-4. Progress bar shows augmentation status
-5. Output: `server/logs/Augmented/` folder with synthetic sessions
-
-**Via Command Line:**
-```bash
-python server/utils/prediction_model/generate_augmented_data.py --input server/logs/Default --output server/logs/Augmented
-```
-
----
-
-## 📂 Project Structure
+## 6. Repository
 
 ```
-IOT_REPO_BRAIN_MUSIC_RESEARCH/
-│
-├── README.md                          # This file
-├── requirements.txt                    # Python dependencies
-│
-├── ESP32/                              # Embedded firmware
-│   ├── step_detection_sketch/          # Sender (foot sensor)
-│   │   └── step_detection_sketch.ino
-│   ├── step_receiver_sketch/           # Receiver (stationary)
-│   │   └── step_receiver_sketch.ino
-│   ├── Get_MAC_Address/                # Utility to find ESP32 MAC
-│   └── parameters.h                    # Hardware pin definitions
-│
-├── server/                             # Python backend
-│   ├── main.py                         # CLI engine entry point
-│   ├── gui_app.py                      # GUI application
-│   │
-│   ├── utils/
-│   │   ├── engine/
-│   │   │   ├── BPM_estimation.py       # Core BPM logic & mode orchestration
-│   │   │   └── process_manager.py      # Subprocess management
-│   │   │
-│   │   ├── hardware/
-│   │   │   ├── comms.py                # ESP32 serial communication
-│   │   │   └── midi_player.py          # MIDI playback & tempo control
-│   │   │
-│   │   ├── session/
-│   │   │   ├── logger.py               # CSV logging
-│   │   │   └── plotter.py              # Live & post-session plots
-│   │   │
-│   │   ├── Modes/                      # Operational mode implementations
-│   │   │   ├── base_mode.py            # Abstract base class
-│   │   │   ├── dynamic_mode.py         # Follow walking pace
-│   │   │   ├── hybrid_mode.py          # Cruise control
-│   │   │   ├── random_mode.py          # Gamified challenges
-│   │   │   └── manual_mode.py          # Therapist override
-│   │   │
-│   │   ├── prediction_model/           # Machine Learning
-│   │   │   ├── train_lgbm.py           # Model training script
-│   │   │   ├── train_user_head.py      # User-specific calibration
-│   │   │   ├── analyze_data.py         # Data preprocessing
-│   │   │   ├── data_filtering.py       # Session validation
-│   │   │   ├── data_augmentation.py    # Synthetic data generation
-│   │   │   ├── generate_augmented_data.py  # CLI augmentation
-│   │   │   ├── LGBM_predictor.py       # Real-time prediction
-│   │   │   ├── run_lgbm.bat            # Windows training script
-│   │   │   └── results/
-│   │   │       ├── models/             # Trained .joblib models
-│   │   │       └── plots/              # Learning curves, feature importance
-│   │   │
-│   │   ├── paths.py                    # Path resolution utilities
-│   │   └── safety.py                   # Error handling
-│   │
-│   └── logs/                           # Session recordings
-│       ├── Default/                    # Default training dataset (180 sessions)
-│       ├── Augmented/                  # Synthetic training data
-│       └── [Custom]/                   # User-defined session folders
-│
-├── midi_files/                         # Music library
-│   ├── Technion_March1.mid
-│   └── Technion March no 2 MIDI.mid
-│
-├── setup/                              # Build & deployment
-│   ├── build.spec                      # PyInstaller config
-│   ├── README.md                       # Detailed setup guide
-│   ├── Windows/
-│   │   ├── build_app.bat               # Build standalone .exe
-│   │   └── dev/
-│   │       ├── setup_env.bat           # Create Python venv
-│   │       └── start_app.bat           # Run from source
-│   └── Linux_Mac/
-│       ├── build_app.sh                # Build standalone app
-│       └── dev/
-│           ├── setup_env.sh            # Create Python venv
-│           └── start_app.sh            # Run from source
-│
-├── Documentation/                      # Hardware specs
-│   ├── 2010-10-26-DataSheet-FSR406-Layout2.pdf
-│   ├── connection diagram/
-│   │   └── circuit_image.png
-│   └── optimal_resistor.xlsx
-│
-└── Unit Tests/                         # Hardware validation
-    ├── fsr_comparison_test/            # FSR calibration test
-    ├── fsr_testing/                    # FSR basic test
-    ├── sender_sketch/                  # ESP-NOW sender test
-    └── receiver_sketch/                # ESP-NOW receiver test
+ESP32/                       firmware: sender, receiver, USB-only sender, MAC reader
+server/
+  main.py                    the engine: one session (the GUI starts it as a subprocess)
+  gui_app.py                 the GUI
+  foot_path_start.npz        foot-path rows of the 06.12 walks (a new PC starts from these)
+  utils/
+    hardware/                serial link, line parsing, the MIDI player
+    gait/                    IMU calibration, gait events (Sabatini), the foot's path
+    prediction_model/        strike_predictor.py (landing prediction); LGBM tempo model (1.0)
+    engine/                  strike tracking, tempo filter, tempo engine, live score, GUI link
+    Modes/                   Dynamic, Hybrid, Manual, Random
+    session/                 logging and plots
+    simulation/              simulated walker and receiver (no hardware)
+    analysis/                replays, reports, calibration, plots
+  tests/                     unit tests
+  logs/                      recorded sessions
+Documentation/
+  HOW_IT_WORKS.md            the design, part by part, with sources
+  MANUAL.md                  what to do
+  results/                   results for the supervisors
+  research/                  plans, work logs, paper summaries, papers
+  hardware/                  wiring diagram, FSR datasheet
+setup/                       install and start scripts, PyInstaller build
+Unit Tests/                  hardware test sketches
+midi_files/                  songs
 ```
 
----
+## 7. Main references
+- Sabatini et al., *IEEE Trans. Biomed. Eng.* 52(3), 2005: gait events from a foot gyro.
+- Kuderle et al., gaitmap, *IEEE OJEMB* 2024: IMU axes from a calibration walk.
+- Ke et al., LightGBM, *NeurIPS* 2017: the foot-path models.
+- Moens et al., D-Jogger, *PLoS ONE* 2014: tempo from steps (baseline).
+- Zank, Nescher, Kunz, *VRST* 2013: step-sound prediction from a shoe IMU (tried, removed).
 
-## 🙏 Acknowledgments
-
-- **Professor Eitan Globerson**: Project supervision and domain expertise
-- **ICST Technion**: Facilities and resources
-- **IoT Course Staff**: Technical guidance
-
----
-
-**IoT Project 236333, ICST - The Interdisciplinary Center for Smart Technologies, Technion**  
-https://icst.cs.technion.ac.il/
+Full list with what each is used for: `Documentation/HOW_IT_WORKS.md`, References.

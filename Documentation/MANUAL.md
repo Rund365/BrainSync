@@ -49,13 +49,21 @@ At the start the log should say:
 - `IMU calibration: imu_calibration.json, from session ...`
 - `The right IMU sits as in its calibration (... degrees off)`, and the same for the left.
 
-### The two experiments
-The music must not react to the steps, so "Align beats" is Off in both.
+### The experiments
+"Align beats" is Off in all of them: the beat is not placed on the step, only the tempo follows.
 
 | Experiment | In the app | Command line |
 |---|---|---|
-| Fixed tempo | Mode **Manual**, choose the BPM, Align beats **Off** | `python main.py --manual --bpm 110 --phase-align off --serial-port COM5` |
-| Tempo change every 15-20 s | Mode **Random**, simple, timeout 15-20 s, steps to match set high, Align beats **Off** | `python main.py --random --random-simple-timeout 18 --random-simple-steps 9999 --phase-align off --serial-port COM5` |
+| Music follows the walker, tempo from the prediction (Tom, 16.12) | Mode **Dynamic**, Align beats **Off**, Tempo from prediction **On** | `python main.py --phase-align off --tempo-at-pct 40,50,65,80 --serial-port COM5` |
+| The same with the old tempo, to compare | Mode **Dynamic**, Align beats **Off**, Tempo from prediction **Off** | `python main.py --phase-align off --serial-port COM5` |
+| Fixed tempo (music does not react) | Mode **Manual**, choose the BPM, Align beats **Off** | `python main.py --manual --bpm 110 --phase-align off --serial-port COM5` |
+| Tempo change every 15-20 s (music does not react) | Mode **Random**, simple, timeout 15-20 s, steps to match set high, Align beats **Off** | `python main.py --random --random-simple-timeout 18 --random-simple-steps 9999 --phase-align off --serial-port COM5` |
+
+For the tempo experiments, walk steady and change pace on purpose a few times per session.
+
+The foot-path models start from the rows of the earlier sessions on this PC
+(`server/foot_path_rows.npz`, saved at every stop), or on a new PC from the 06.12 walks
+(`server/foot_path_start.npz`). The log says which: `Foot-path models: 6000 rows from ...`.
 
 Sessions are saved in `server/logs/<name>/session_<date>_<time>/`.
 
@@ -81,7 +89,10 @@ only the raw data is used.
 | Question | Command |
 |---|---|
 | Are the IMU events on time, against the pressure pad? | `python utils/analysis/replay_events.py logs/<name>/session_* --vs-fsr` |
-| How well is the next landing predicted, ours and Zank et al.? | `python utils/analysis/prediction_comparison.py logs/<name>/session_*` |
+| How well is the landing predicted across the step (Tom's curve), and the tempo, old code vs new? | `python utils/analysis/replay_live.py logs/<name>/session_* --report <folder>` |
+| The prediction step by step, one session | `python utils/analysis/prediction_accuracy_plot.py logs/<name>/session_<...>` |
+| The tempo step by step, one session | `python utils/analysis/step_accuracy_plot.py logs/<name>/session_<...>` |
+| Rebuild the foot-path start file from walks | `python utils/analysis/train_foot_path.py <sessions, oldest first>` |
 | Has an IMU moved since the calibration? | `python utils/analysis/calibrate_imus.py logs/<name>/session_<...> --check` |
 | How much of the foot's rotation does the chosen axis catch? | `python utils/analysis/imu_noise_analysis.py logs/<name>/session_*` |
 | Full report of one session | `python utils/analysis/session_report.py logs/<name>/session_<...>` |
@@ -97,6 +108,7 @@ the code can be judged on old recordings without walking again.
 | `strikes.csv` | every pressure-pad landing |
 | `gait_events.csv` | pad lifts and the IMU events (HO, TO, MS, HS) |
 | `predictions.csv` | every prediction of the next landing, by method |
+| `predicted_tempo.csv` | every tempo reading during the step (only with Tempo from prediction on) |
 | `beats.csv` | every beat played, with the tempo |
 | `meta.json` | settings, the IMU calibration used, the mounting check, link statistics |
 | `session_log.txt` | everything the app logged |

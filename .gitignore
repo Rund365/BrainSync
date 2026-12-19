@@ -23,3 +23,11 @@ server/user_settings.json
 server/imu_calibration.json
 # Foot-path rows carried between sessions (strike_predictor.py), per mounting like the calibration
 server/foot_path_rows.npz
+
+# Not code: material for/from the supervisor, media
+For Tom/
+From Tom/
+Documentation/Video Recording/
+16.11 recording sessions/
+first recording session/
+ESP32/tom_firmware_backup.bin

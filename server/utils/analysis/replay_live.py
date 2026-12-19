@@ -22,7 +22,7 @@ its calibration.
 Usage (from server/):
     python utils/analysis/replay_live.py <session folders> --report <folder> [--parts]
         today's code against the final setup: Tom's graph, the tempo, per session
-    python utils/analysis/replay_live.py <session folders> [--tempo-at-pct 50,65,80] [--learn-from FSR]
+    python utils/analysis/replay_live.py <session folders> [--tempo-at-pct 40,50,65,80] [--learn-from FSR]
                                          [--chain] [--set NAME=VALUE ...]
         one setup, to try a change
 """
@@ -98,7 +98,7 @@ def _lines(folder: Path) -> list:
 
 
 def run(folder: Path, tempo_pct: float | None = None, learn_from: str | None = None, path_rows=None,
-        model: bool = True, tick_s: float = 0.005) -> dict:
+        model: bool = True, tick_s: float = 0.005, calibration: dict | None = None) -> dict:
     """One session through the live code. path_rows: B8 training rows carried from an earlier
     session (StrikePredictor.path_rows()). Returns predictions, marks, tempo, rows to carry on."""
     if "mido" not in sys.modules:
@@ -117,13 +117,12 @@ def run(folder: Path, tempo_pct: float | None = None, learn_from: str | None = N
     saved_time = em.time, pm.time
     em.time = pm.time = _fake_time
     try:
-        cal = json.loads((folder / "meta.json").read_text())["imu_calibration"]
+        cal = calibration or json.loads((folder / "meta.json").read_text())["imu_calibration"]
         lines = _lines(folder)
         player, log = _Player(), _Rows()
         stream = SensorStream()
         tracker = stm.StrikeTracker(stream, log, mounting_from(cal), up_from(cal),
                                     **({"learn_from": learn_from} if learn_from else {}))
-        tracker.predictor.background_fit = False  # same result every run (a background fit is a live-only detail)
         if path_rows is not None:
             tracker.predictor.load_path_rows(path_rows)
         marks = []  # (foot, sender time) of every strike the predictor learned from
@@ -254,10 +253,11 @@ def summary(scores: list) -> dict:
             "pace_reach": pc["x"].to_numpy() if len(pc) else np.array([])}
 
 
-CONFIGS = {  # what is compared: today's code (as committed on 2026-12-06), and the final setup
+CONFIGS = {  # what is compared: the code as committed on 2026-12-06, and the final setup (which, as
+    # live, starts from the foot-path start file and carries the rows from session to session)
     "today": {"learn_from": "HS", "chain": False, "tempo": None,
-              "settings": {"METHODS_OFF": frozenset({"B8E"}), "B8_HANDOVER_S": 0.30}},
-    "final": {"learn_from": "FSR", "chain": True, "tempo": "default", "settings": {}},
+              "settings": {"METHODS_OFF": frozenset({"B8E"}), "B8_HANDOVER_S": 0.30, "PACE_FEATURES": ()}},
+    "final": {"learn_from": "FSR", "chain": True, "tempo": "default", "settings": {}, "start": True},
 }
 PARTS = {  # the final setup without one part (strike_predictor.METHODS_OFF), for "what each part adds"
     "final without the early foot path (B8E)": {"B8E"},
@@ -267,17 +267,25 @@ PARTS = {  # the final setup without one part (strike_predictor.METHODS_OFF), fo
 REPORT_PCTS = tuple(range(0, 100, 5))
 
 
-def run_config(sessions, learn_from, chain, tempo, settings=None, pcts=REPORT_PCTS):
-    """settings: strike_predictor values for this run (restored after)."""
+def start_rows():
+    """The rows the app starts from on a PC with no sessions of its own (train_foot_path.py)."""
+    from utils.analysis.train_foot_path import START_FILE
+    from utils.prediction_model.strike_predictor import StrikePredictor
+    p = StrikePredictor()
+    return p.path_rows() if p.load_path_file(START_FILE) else None
+
+
+def run_config(sessions, learn_from, chain, tempo, settings=None, pcts=REPORT_PCTS, start=False):
+    """settings: strike_predictor values for this run (restored after). start: begin from the start file."""
     from utils.engine.predicted_tempo import PCT
     from utils.prediction_model import strike_predictor as sp
     saved = {k: getattr(sp, k) for k in (settings or {})}
     for k, v in (settings or {}).items():
         setattr(sp, k, v)
     try:
-        scores, rows = [], None
+        scores, rows = [], start_rows() if start else None
         for f in sessions:
-            res = run(f, PCT if tempo == "default" else tempo, learn_from, rows if chain else None)
+            res = run(f, PCT if tempo == "default" else tempo, learn_from, rows if chain or start else None)
             rows = res["path_rows"]
             scores.append(score(f, res, pcts))
             print(f"  {f.name}: 80 ms {100 * np.mean(scores[-1]['hit80']) if scores[-1]['hit80'] else float('nan'):.0f}%",
@@ -296,11 +304,12 @@ def report(sessions, out: Path, parts: bool):
     runs = {}
     for name, cfg in CONFIGS.items():
         print(name, flush=True)
-        runs[name] = run_config(sessions, cfg["learn_from"], cfg["chain"], cfg["tempo"], cfg["settings"])
+        runs[name] = run_config(sessions, cfg["learn_from"], cfg["chain"], cfg["tempo"], cfg["settings"],
+                                start=cfg.get("start", False))
     if parts:
         for name, off in PARTS.items():
             print(name, flush=True)
-            runs[name] = run_config(sessions, "FSR", True, "default", {"METHODS_OFF": frozenset(off)})
+            runs[name] = run_config(sessions, "FSR", True, "default", {"METHODS_OFF": frozenset(off)}, start=True)
     curves = {name: pt.summarise(pd.concat([x["rows"] for x in sc])) for name, sc in runs.items()}
     fsr = {f"FSR only, last {x}": pt.fsr_only(pd.concat([sc["fsr"][x] for sc in runs["final"]])) for x in (2, 3, 4)}
     table = pd.concat({k: v[["hit30", "hit20", "median_abs_ms"]] for k, v in curves.items()}, axis=1)
@@ -321,7 +330,7 @@ def report(sessions, out: Path, parts: bool):
         est = np.concatenate([x["music"][0] for x in runs[name]]); walk = np.concatenate([x["music"][1] for x in runs[name]])
         rows[name] = {"80 ms ahead, within ±30 ms (%)": sm["hit80"],
                       "80 ms ahead, all strikes, nothing dropped (%)": 100 * np.mean(sum((x["hit80_all"] for x in runs[name]), [])),
-                      **{f"step-pair tempo within ±2 BPM, read at {n}% (%)": sm["curve"][n]["tempo_within2"] for n in (50, 65, 80)},
+                      **{f"step-pair tempo within ±2 BPM, read at {n}% (%)": sm["curve"][n]["tempo_within2"] for n in (40, 50, 65, 80)},
                       "music vs walking pace (BPM)": sm["music_vs_pace"],
                       "music within ±2 BPM of the pace (%)": 100 * np.mean(np.abs(est - walk) <= 2),
                       "tempo error per step (BPM)": sm["music_per_step"],
@@ -336,7 +345,7 @@ def report(sessions, out: Path, parts: bool):
         "strikes kept": len(sc_f["hit80"]),
         "today 80 ms (%)": 100 * np.mean(sc_t["hit80"]) if sc_t["hit80"] else np.nan,
         "final 80 ms (%)": 100 * np.mean(sc_f["hit80"]) if sc_f["hit80"] else np.nan,
-        **{f"final at {n}% (%)": sc_f["curve"][n]["hit30"] for n in (50, 65, 80)}}
+        **{f"final at {n}% (%)": sc_f["curve"][n]["hit30"] for n in (40, 50, 65, 80)}}
         for sc_t, sc_f in zip([dict(x, name=f.name) for x, f in zip(runs["today"], sessions)], runs["final"])}).T
     per.round(1).to_csv(out / "per_session.csv")
     pd.set_option("display.width", 200)

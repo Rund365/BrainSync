@@ -31,8 +31,8 @@ class PredictionScore:
         self.hits = {RIGHT: 0, LEFT: 0}
         self.steps = {RIGHT: 0, LEFT: 0}
         self.errors_ms = {RIGHT: [], LEFT: []}  # predicted - actual, for the strikes that had a prediction
-        self.steps_log = []  # (strike time, foot, predicted - actual in ms or None) per strike, for plots
         self._recent = deque(maxlen=recent)
+        self.last = None  # the latest strike: {"foot", "strike_s", "error_ms" (None = no prediction), "hit"}
 
     def on_prediction(self, foot: int, now_s: float, predicted_s: float):
         """A prediction for this foot's next strike, made at now_s."""
@@ -48,10 +48,11 @@ class PredictionScore:
         hit = ok and abs(guess - strike_s) <= self.tolerance_s
         if ok:
             self.errors_ms[foot].append((guess - strike_s) * 1000)
-        self.steps_log.append((strike_s, foot, (guess - strike_s) * 1000 if ok else None))
         self.steps[foot] += 1
         self.hits[foot] += hit
         self._recent.append(hit)
+        self.last = {"foot": foot, "strike_s": strike_s, "hit": bool(hit),
+                     "error_ms": round((guess - strike_s) * 1000, 1) if ok else None}
         return hit
 
     def summary(self) -> dict:
