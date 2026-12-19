@@ -644,7 +644,8 @@ average. A beat has to be sent about 30 ms early, so mid-swing is reported befor
 - Each clue is also scored: how far off its guess was 100 ms before the landing.
 - The swing just ended becomes training rows for B8 / B8E (its path samples, labelled with the time
   that was left). The last 3000 rows (about 60 steps) are kept; both models are retrained every
-  5 landings, in the main loop (about 35 ms). Training in a background thread while predicting froze
+  5 landings, in the main loop (about 65 ms for both, at most ~85 ms; the music has its own thread and
+  its notes are not delayed). Training in a background thread while predicting froze
   the engine on 06.12, so there is no thread.
 - The rows are saved at the end of every session (`server/foot_path_rows.npz`) and loaded at the
   next start, so the models predict from the first step. A PC with no sessions starts from the rows
@@ -709,6 +710,9 @@ the GUI). Stretches with hardware faults are left out (a radio dropout, a cable 
 | the same, nothing left out | 81 % | 92.7 % |
 | within ±30 ms at 40 / 50 / 65 / 80 % of the step | 58 / 57 / 67 / 81 % | 70 / 75 / 78 / 89 % |
 
+The code that actually ran on 10.12 (Rund's foot-path model trained on 06.12, no learning during the
+session) replays at 93.3 % at 80 ms and 57 / 51 / 63 / 85 % at 40 / 50 / 65 / 80 %.
+
 Without the foot's path, 57-73 % at 80 ms; the rhythm alone 55-61 %. Before about 35 % of the
 step the foot has lifted but its swing does not show yet how long the step will be, so the
 prediction is the rhythm's (about 61 %).
@@ -745,7 +749,7 @@ prediction is the rhythm's (about 61 %).
 | Weight by recent error | The system finds out by itself which clue to trust | Needs a landing as referee |
 | Learn from the pad | Its strike is known at once and is what the score is measured against; learning from the IMU landing (known ~110 ms later) gave 86 % against 92 % | A silent pad: the IMU landing stands in |
 | The foot's path, learned (B8, B8E) | Reads the swing as it goes, not only at events | Needs rows: kept between sessions, start file for a new PC |
-| Retrain in the main loop | A background fit froze the engine | ~35 ms pause every 5 landings |
+| Retrain in the main loop | A background fit froze the engine | ~65 ms pause of the main loop every 5 landings (the music is not delayed) |
 | Lift clues next to swing clues | The prediction works whether the person walks or steps in place | Three more clues to validate |
 | Drop overdue guesses | A weight shift while standing looks like a toe-off | none |
 
@@ -809,6 +813,12 @@ to a new pace at 40 % of the step, before the foot lands. Why these points:
 
 On 10.12 (replayed): new paces reached sooner in 23 of 26 changes (mean 0.43 s); 1.79 BPM from the
 walking pace at a steady pace (1.88 before); tempo error per step 3.78 BPM (4.28).
+
+**How close the music is, live** (`server/utils/engine/tempo_score.py`): at every pad step the
+tempo being played is compared with the real pace, the cadence of the last 4 pad steps (two per
+foot). The GUI shows it after each step, and `meta.json` keeps it (`tempo_score`: mean difference,
+share within ±2 BPM). The pace is what the walker just did, so during a pace change it lags about
+two steps; `replay_live.py` compares with a centred pace instead.
 
 ### 7.4 When exactly: beat alignment (switched off for now)
 - With alignment on, the tempo gets a small extra push or brake so that the next beat falls on the

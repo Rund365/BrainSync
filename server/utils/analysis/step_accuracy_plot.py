@@ -1,7 +1,8 @@
 """
-Tempo accuracy of every step in a session, as a percentage: the same comparison as the
-"Delta BPM" panel of BPM_plot.png (song BPM - walking BPM at each step), turned into
-"how close was the song to the walker".
+Tempo accuracy of every step in a session, as a percentage: how close the music's tempo was to the
+walker's real pace at each step. The pace is the FSR's: the cadence over the last 4 FSR steps
+(engine/tempo_score.py, the same as the GUI's live figure), not the app's own estimate. Sessions
+without strikes.csv use the walking BPM the app logged.
 
     accuracy = 100 * (1 - |song_bpm - walking_bpm| / walking_bpm)      # OURS (our definition)
 
@@ -16,6 +17,7 @@ Usage (from server/):
     python utils/analysis/step_accuracy_plot.py logs/Diar/session_2026-12-06_16-16-08
 """
 import argparse
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -36,6 +38,14 @@ def load_steps(session: Path) -> pd.DataFrame:
     df["song_bpm"] = df["song_bpm"].replace(0, np.nan)
     steps = df[df["step_event"]].dropna(subset=["song_bpm", "walking_bpm"])
     steps = steps[steps["walking_bpm"] > 0].sort_values("seconds").reset_index(drop=True)
+    strikes = session / "strikes.csv"
+    if strikes.exists():  # the real pace from the FSR, in the same order as the step rows
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # server/
+        from utils.engine.tempo_score import pace_at_steps
+        st = pd.read_csv(strikes).sort_values("pc_t")
+        if len(st) == len(steps):
+            steps["walking_bpm"] = pace_at_steps(st["sender_t_us"].to_numpy() / 1e6)
+            steps = steps.dropna(subset=["walking_bpm"]).reset_index(drop=True)
     steps["delta_bpm"] = steps["song_bpm"] - steps["walking_bpm"]
     steps["accuracy_pct"] = (100 * (1 - steps["delta_bpm"].abs() / steps["walking_bpm"])).clip(0, 100)
     steps.insert(0, "step", np.arange(1, len(steps) + 1))
@@ -86,7 +96,7 @@ def plot(steps: pd.DataFrame, session: Path, out: Path):
                f"steps ≥ {OK_PCT}%: {np.mean(acc >= OK_PCT) * 100:.0f}%")
     ax.text(0.995, 0.02, summary, transform=ax.transAxes, ha="right", va="bottom", fontsize=9,
             bbox=dict(boxstyle="round", fc="white", ec="#9aa0a6"))
-    ax.set_title(f"Step-by-step tempo accuracy (song BPM vs walking BPM)\n{session.name}   "
+    ax.set_title(f"Step-by-step tempo accuracy (music vs the walking pace from the FSR)\n{session.name}   "
                  f"(numbers on top = average of each {WINDOW_S} s)", fontsize=11, pad=24)
     fig.tight_layout()
     fig.savefig(out, dpi=150)

@@ -3556,8 +3556,6 @@ class GuiApp:
         self.session_dir_queue.put(p)
     def enqueue_data(self, d):
         self.data_queue.put(d)
-        if d.get("e"):  # a step: its tempo accuracy for the accuracy panel
-            self.score_queue.put(("tempo", d.get("t"), d.get("s"), d.get("w")))
 
     def enqueue_score(self, packet):
         self.score_queue.put(("score", packet.get("t"), packet, None))
@@ -3573,11 +3571,10 @@ class GuiApp:
                 continue
             if seconds is None or pd.isna(seconds):
                 continue
-            if kind == "tempo":
-                self.acc_plotter.add_tempo(seconds, a, b)
-            else:
-                self.acc_plotter.add_score(seconds, a)
-                self._acc_score = a
+            self.acc_plotter.add_score(seconds, a)
+            if a.get("pace"):  # the music against the real pace (FSR), engine/tempo_score.py
+                self.acc_plotter.add_tempo(seconds, a.get("music"), a.get("pace"))
+            self._acc_score = a
             changed = True
         if not changed:
             return
@@ -3590,9 +3587,10 @@ class GuiApp:
             lines.append(f"Prediction ({sc.get('lead_ms', 80)} ms ahead, ±{sc.get('tol_ms', 30)} ms): "
                          f"{pct(sc.get('both'))} hits  ·  R {pct(sc.get('right'))}  ·  L {pct(sc.get('left'))}"
                          f"  ·  last 20 {pct(sc.get('recent'))}" + (f"  ·  per step {mp:.1f}%" if mp is not None else ""))
-        mt, mt20 = ap.mean_all(ap.tempo), ap.mean_last(ap.tempo)
-        if mt is not None:
-            lines.append(f"Tempo (song vs walking): {mt:.1f}%  ·  last 20 {mt20:.1f}%")
+        if sc and sc.get("pace"):
+            lines.append(f"Tempo: music {sc['music']:.1f} vs your pace {sc['pace']:.1f} BPM ({sc['tempo_err']:+.1f})  ·  "
+                         f"off by {sc['tempo_mean_abs']:.1f} BPM on average, last 20 {sc['tempo_recent']:.1f}  ·  "
+                         f"within ±{sc['tempo_band']:g} BPM {pct(sc['tempo_within'])}")
         if lines:
             self.acc_text.set("\n".join(lines))
         try:

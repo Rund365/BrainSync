@@ -27,7 +27,7 @@ as the landing approaches. Estimates far from the most precise one are left out.
 Everything is learned per person and per foot from the strikes fed to on_strike (the FSR,
 strike_tracking.py): on each landing the delays and the step time are added to rolling medians,
 each method's error is recorded to update its weight, and the swing's path samples become training
-rows for B8 / B8E, which are retrained every PATH_REFIT landings in the calling thread (~35 ms; a
+rows for B8 / B8E, which are retrained every PATH_REFIT landings in the calling thread (~65 ms for both; a
 LightGBM fit in a background thread while predicting froze the engine on 2026-12-06). The rows are
 kept between sessions (save_path_file / load_path_file, main.py), and a new PC starts from the rows
 of the 2026-12-06 walks (server/foot_path_start.npz, utils/analysis/train_foot_path.py).
@@ -66,7 +66,7 @@ B8E_HANDOVER_S = 0.45
 METHODS_OFF = frozenset()  # estimates left out (replay_live.py --set METHODS_OFF=..., to test what each adds)
 PATH_ROWS = 3000  # training samples kept (both feet: ~60 strikes)
 PATH_MIN_ROWS = 200  # B8 starts after this many (~10 strikes)
-PATH_REFIT = 5  # retrained every this many strikes, in the calling thread (~35 ms for both models)
+PATH_REFIT = 5  # retrained every this many strikes, in the calling thread (~65 ms for both models)
 # The regression: LightGBM (Ke et al., NeurIPS 2017). Replayed on 2026-12-06 (both sessions, both feet)
 # it put 58 % of the predictions made 250-80 ms ahead and 66 % of those 80 ms ahead within ±30 ms of
 # the FSR, a quadratic ridge 57 / 55 %

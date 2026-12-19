@@ -10,6 +10,7 @@ from ..Modes.manual_mode import ManualMode
 from ..Modes.random_mode import RandomMode
 from ..Modes.dynamic_mode import DynamicMode
 from ..Modes.hybrid_mode import HybridMode
+from .tempo_score import TempoScore
 
 class BPM_estimation:
     def __init__(self, player: MidiBeatSync, logger: Logger, initial_mode: str = "dynamic",
@@ -89,6 +90,7 @@ class BPM_estimation:
         self.phase_aligner = None  # PhaseAligner, set by main when the IMU pipeline runs
         self.phase_delta = 0.0
         self.predicted_tempo = None  # PredictedTempo (engine/predicted_tempo.py), set by main with --tempo-at-pct
+        self.tempo_score = TempoScore()  # the music against the walker's real pace (FSR), per step
         self._sent_bpm = player.walkingBPM
         # Smooth tempo (phase alignment on): (beat index, previous beat's tempo, start time, base at start)
         self._beat_ref = (None, player.walkingBPM, 0.0, player.walkingBPM)

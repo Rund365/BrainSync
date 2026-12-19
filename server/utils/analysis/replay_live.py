@@ -319,7 +319,7 @@ def report(sessions, out: Path, parts: bool):
     names = {"final": "final code", "today": "today's code"}
     main_curves = {names.get(k, k): curves[k] for k in ("final", "today")}
     pt.plot(out / "accuracy_vs_step_pct.png", main_curves, {k: v for k, v in fsr.items() if k.endswith("2")}, None,
-            f"{len(sessions)} sessions, {kept} strikes kept, replayed through the live code", [int(p) for p in PCT])
+            f"{sum(1 for x in runs['final'] if x['hit80'])} sessions, {kept} strikes kept, replayed through the live code", [int(p) for p in PCT])
     if parts:
         pt.plot(out / "what_each_part_adds.png", {"final": curves["final"], **{k: curves[k] for k in PARTS}}, {}, None,
                 "the final code without one part (replayed)")

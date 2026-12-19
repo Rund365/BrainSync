@@ -17,6 +17,7 @@ For Tom, meeting 21.12. All numbers come from the 10.12 recordings replayed thro
    |---|---|---|---|---|---|
    | Time before the strike | ~360 ms | ~300 ms | ~210 ms | ~120 ms | ~90 ms |
    | Final code | **70%** | **75%** | **78%** | **89%** | **91%** |
+   | Code that ran live on 10.12 (Rund's saved model) | 57% | 51% | 63% | 85% | 87% |
    | Code of 06.12 | 58% | 57% | 67% | 81% | 83% |
 
 2. **The chosen point: 40% of the step**, about 360 ms before the strike. It is the earliest
@@ -32,7 +33,7 @@ For Tom, meeting 21.12. All numbers come from the 10.12 recordings replayed thro
    | New pace reached (median) | 3.76 s | 3.52 s |
    | Tempo error per step | 4.28 BPM | **3.78 BPM** |
    | Music vs. the walking pace, steady walking | 1.88 BPM | **1.79 BPM** |
-   | Strike predicted 80 ms ahead, within ±30 ms | 86% | **95.6%** |
+   | Strike predicted 80 ms ahead, within ±30 ms | 86% (93.3% as run live with Rund's saved model) | **95.6%** |
    | The same with nothing left out (all 5 sessions, incl. the faults) | 81% | **92.7%** |
    | Tempo of the step pair within ±2 BPM, read at 40% / 50% / 65% / 80% | 54 / 47 / 61 / 76% | **62 / 69 / 70 / 84%** |
 
@@ -53,7 +54,7 @@ For Tom, meeting 21.12. All numbers come from the 10.12 recordings replayed thro
 | Foot path, late (B8) | IMU path and pace → time left to the landing, the answer in the last 0.25 s | `strike_predictor.py` |
 | Foot path, early (B8E) | The same, trained on 0.25-0.5 s before the landing, the answer from 0.45 s down to 0.25 s | `strike_predictor.py` |
 | The pace as an input | How far into the step, the last step and the usual step, given to both foot-path models | `strike_predictor.py` |
-| Retrained in the main loop | Every 5 strikes, about 35 ms, no background thread (a background fit froze the engine on 06.12) | `strike_predictor.py` |
+| Retrained in the main loop | Every 5 strikes, about 65 ms for both models (the music is not delayed), no background thread (a background fit froze the engine on 06.12) | `strike_predictor.py` |
 | Kept between sessions | The training rows are saved at every stop and loaded at the next start; a new PC starts from the 06.12 walks | `foot_path_rows.npz`, `foot_path_start.npz` |
 | Tempo | Rund's Kalman filter on the step time, fed by the FSR steps and the prediction at 40/50/65/80%; the IMU heel-strike steps stand in when the FSR is silent | `predicted_tempo.py`; GUI "Tempo from prediction" |
 

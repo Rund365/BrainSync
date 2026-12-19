@@ -691,6 +691,19 @@ class PredictedTempoTests(unittest.TestCase):
         self.assertAlmostEqual(mode.last_step_bpm, 100.0)  # the real strike sets it as main.py gives it
 
 
+class TempoScoreTests(unittest.TestCase):
+    def test_music_against_the_fsr_pace(self):
+        from utils.engine.tempo_score import TempoScore
+        ts = TempoScore()
+        for k in range(4):  # the pace needs 4 steps
+            self.assertIsNone(ts.on_step(10.0 + 0.5 * k, 118.0))
+        self.assertAlmostEqual(ts.on_step(12.0, 118.0), -2.0)  # 0.5 s steps = 120 BPM; the music 2 slower
+        self.assertEqual(ts.last["pace"], 120.0)
+        self.assertIsNone(ts.on_step(15.0, 118.0))  # a stop is not scored
+        s = ts.summary()
+        self.assertEqual((s["steps"], s["mean_abs_bpm"], s["within_band_percent"]), (1, 2.0, 100.0))
+
+
 class FootPathTests(unittest.TestCase):
     def test_rows_carry_over_and_fit_at_once(self):
         import tempfile

@@ -61,6 +61,11 @@ At the start the log should say:
 
 For the tempo experiments, walk steady and change pace on purpose a few times per session.
 
+During the session the GUI shows, after every step: how often the landing was predicted within
+±30 ms (80 ms ahead), and the music's tempo against your real pace (the cadence of your last 4 FSR
+steps): the difference now, on average, and the share of steps within ±2 BPM. Both are also written
+at the end of `session_log.txt`.
+
 The foot-path models start from the rows of the earlier sessions on this PC
 (`server/foot_path_rows.npz`, saved at every stop), or on a new PC from the 06.12 walks
 (`server/foot_path_start.npz`). The log says which: `Foot-path models: 6000 rows from ...`.
@@ -110,7 +115,7 @@ the code can be judged on old recordings without walking again.
 | `predictions.csv` | every prediction of the next landing, by method |
 | `predicted_tempo.csv` | every tempo reading during the step (only with Tempo from prediction on) |
 | `beats.csv` | every beat played, with the tempo |
-| `meta.json` | settings, the IMU calibration used, the mounting check, link statistics |
+| `meta.json` | settings, the IMU calibration used, the mounting check, link statistics, the live scores: prediction (`strike_tracking.prediction_score`) and tempo against the real pace (`tempo_score`) |
 | `session_log.txt` | everything the app logged |
 
 ## 8. Warnings and what to do

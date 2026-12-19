@@ -388,6 +388,7 @@ def _process_line(line_str, arrival, stream, tracker, aligner, sensor_logger, bp
 
     use_model = True
     if isinstance(msg, StepMsg):
+        bpm_estimation.tempo_score.on_step(msg.sender_s, player.walkingBPM)  # the music when the foot landed
         number, contact_pc = tracker.on_step(msg)
         aligner.on_strike(number, msg.foot, contact_pc)
         bpm, use_model = aligner.step_bpm(bpm)
@@ -404,12 +405,13 @@ def _process_line(line_str, arrival, stream, tracker, aligner, sensor_logger, bp
     logger.log_data(event_epoch, player.walkingBPM, bpm, step_event=True, instant_bpm=instant_bpm)
     logger.log(f"Processed: BPM={bpm:.2f}")
     if isinstance(msg, StepMsg):
-        _send_score(tracker, logger, event_epoch)
+        _send_score(tracker, bpm_estimation.tempo_score, logger, event_epoch)
 
 
-def _send_score(tracker, logger, event_epoch):
-    """The live prediction score after this FSR step (prediction_score.py), for the GUI's accuracy
-    panel: SCORE_PACKET:{json}, read by process_manager.py like DATA_PACKET."""
+def _send_score(tracker, tempo_score, logger, event_epoch):
+    """The live scores after this FSR step, for the GUI's accuracy panel: the prediction
+    (prediction_score.py) and the music's tempo against the real pace (tempo_score.py).
+    SCORE_PACKET:{json}, read by process_manager.py like DATA_PACKET."""
     last = tracker.score.last
     if last is None:
         return
@@ -418,6 +420,12 @@ def _send_score(tracker, logger, event_epoch):
               "err": last["error_ms"], "hit": last["hit"], "both": s["both"]["percent"],
               "right": s["right"]["percent"], "left": s["left"]["percent"], "recent": s["recent_percent"],
               "lead_ms": s["lead_ms"], "tol_ms": s["tolerance_ms"]}
+    if tempo_score.last is not None:
+        ts = tempo_score.summary()
+        packet.update({"music": tempo_score.last["music"], "pace": tempo_score.last["pace"],
+                       "tempo_err": tempo_score.last["error_bpm"], "tempo_mean_abs": ts["mean_abs_bpm"],
+                       "tempo_within": ts["within_band_percent"], "tempo_recent": ts["recent_mean_abs_bpm"],
+                       "tempo_band": ts["band_bpm"]})
     print(f"SCORE_PACKET:{json.dumps(packet)}")
     sys.stdout.flush()
 
@@ -786,10 +794,13 @@ def main(args, status_callback=print, stop_event=None, session_dir_callback=None
     player.stop()
     player.close()
     logger.log(f"Link: {stream.stats.summary()}")
+    logger.log(f"Prediction: {tracker.score.text()}")
+    logger.log(bpm_estimation.tempo_score.text())
     if not getattr(args, "simulate", None) and not calibration_walk:
         tracker.predictor.save_path_file(PATH_ROWS_FILE)  # for the next session
     sensor_logger.close(meta={
         "strike_tracking": tracker.state(),
+        "tempo_score": bpm_estimation.tempo_score.summary(),
         "phase_alignment": aligner.state(),
         "predicted_tempo": bpm_estimation.predicted_tempo.state() if bpm_estimation.predicted_tempo else None,
         "link": stream.stats.summary(),

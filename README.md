@@ -4,8 +4,8 @@ Music that follows a walker. A pressure sensor (FSR) under each heel and a motio
 each shoe tell the PC when the feet land; the PC plays a MIDI song whose tempo follows the walking
 pace, and moves the tempo **during** each step, from a prediction of when the foot will land.
 
-**Developed by:** Sleeman Nabwani, Rund Subih & Samir Zarka (BrainSync 1.0), and the BrainSync 2.0
-team (IMU work) · **Supervised by:** Professor Eitan Globerson · **Institution:** ICST, Technion ·
+**Developed by:** Sleeman Nabwani, Rund Subih & Samir Zarka · **Supervised by:** Professor Eitan
+Globerson · **Institution:** ICST - The Interdisciplinary Center for Smart Technologies, Technion ·
 **Course:** IoT Project 236333
 
 | | |
@@ -41,7 +41,8 @@ the median step on 10.12 (540 ms); everything scales with the pace.
 |---|---|---|---|---|
 | 0 ms | 0 % | the other foot lands (FSR) | learns from that landing; the target is now this foot | the filter takes the real step |
 | ~55 ms | 10 % | toe-off | rhythm and gait events (B0-B5) | |
-| ~190 ms | 35 % | top of the arc | the early foot-path model (B8E) takes over | |
+| ~90 ms | 17 % | lifting | the early foot-path model (B8E) takes over | |
+| ~190 ms | 35 % | top of the arc | | |
 | ~215 ms | 40 % | coming over | | **first reading: the tempo starts moving** |
 | ~270 ms | 50 % | | | second reading |
 | ~290 ms | 54 % | | the late foot-path model (B8) takes over | |
@@ -62,7 +63,7 @@ the median step on 10.12 (540 ms); everything scales with the pace.
   accuracy; from about 450 ms before the landing B8E gives the answer, from 250 ms B8.
 - **Learning:** every FSR strike is the true landing time. The delays and step times update, and
   the swing just ended becomes training rows for B8 / B8E. The models keep the last 3000 rows
-  (about 60 steps) and retrain every 5 landings, in the main loop (about 35 ms).
+  (about 60 steps) and retrain every 5 landings, in the main loop (about 65 ms for both models, at most ~85 ms; the music plays in its own thread and its notes are not delayed).
 - **Between sessions:** the rows are saved at every stop (`server/foot_path_rows.npz`) and loaded
   at the next start. A PC with none starts from the 06.12 walks (`server/foot_path_start.npz`).
 - **A silent FSR** (cable out for 2.5 s): that foot learns from its IMU heel strike instead.
@@ -78,16 +79,25 @@ the median step on 10.12 (540 ms); everything scales with the pace.
 
 ## 2. Results (10.12 recordings, replayed through the live code)
 
-| | Code of 06.12 | Now |
-|---|---|---|
-| Landing predicted within ±30 ms, 80 ms before it | 86 % | **95.6 %** |
-| The same, with no stretch left out | 81 % | 92.7 % |
-| Within ±30 ms at 40 / 50 / 65 / 80 % of the step | 58 / 57 / 67 / 81 % | **70 / 75 / 78 / 89 %** |
-| Step tempo within ±2 BPM, read at 40 / 50 / 65 / 80 % | 54 / 47 / 61 / 76 % | 62 / 69 / 70 / 84 % |
-| Music vs walking pace, steady walking | 1.88 BPM | 1.79 BPM |
-| New pace reached after a change | 3.76 s | 3.52 s (sooner in 23 of 26 changes) |
+| | Code of 06.12 | As run live on 10.12 (Rund's saved model) | Now |
+|---|---|---|---|
+| Landing predicted within ±30 ms, 80 ms before it | 86 % | 93.3 % | **95.6 %** |
+| The same, with no stretch left out | 81 % | 90.9 % | 92.7 % |
+| Within ±30 ms at 40 / 50 / 65 / 80 % of the step | 58 / 57 / 67 / 81 % | 57 / 51 / 63 / 85 % | **70 / 75 / 78 / 89 %** |
+| Step tempo within ±2 BPM, read at 40 / 50 / 65 / 80 % | 54 / 47 / 61 / 76 % | | 62 / 69 / 70 / 84 % |
+| Music vs walking pace, steady walking | 1.88 BPM | 1.88 BPM | 1.79 BPM |
+| New pace reached after a change | 3.76 s | 3.76 s | 3.52 s (sooner in 23 of 26 changes) |
 
-4 sessions, 1536 strikes; stretches with hardware faults left out. Tom's curve (accuracy against
+4 sessions, 1536 strikes; stretches with hardware faults left out. The middle column is the code that
+ran on 10.12 (Rund's saved foot-path model, no learning during the session, the old tempo).
+
+**Tempo accuracy, live.** At every FSR step the app compares the music's tempo with your real pace
+(the cadence of your last 4 FSR steps): the GUI shows it after each step (music vs your pace, the
+average difference, the share within ±2 BPM), and it is saved in `meta.json` (`tempo_score`).
+Run on the Mac on the 10.12 recording 22-15-03 (the real `main.py`, in real time, tempo from the
+prediction on): the music was 1.1 BPM from the real pace on average and within ±2 BPM at 87 % of
+318 steps; the landing was predicted within ±30 ms 80 ms ahead at 97 % of the steps. (The table's
+"music vs walking pace" uses a centred pace of 8 steps, a stricter reference, so it reads higher.) Tom's curve (accuracy against
 the point in the step), the parts, and how it was measured:
 [`Documentation/results/prediction_timing_10-12/`](Documentation/results/prediction_timing_10-12/README.md).
 
