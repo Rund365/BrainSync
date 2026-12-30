@@ -14,8 +14,8 @@ class SubprocessManager:
     """
     def __init__(self, midi_path, serial_port, manual_mode, manual_bpm, smoothing_window, stride, log_callback, session_dir_callback, data_callback=None, gui_sync_callback=None, session_name=None, alpha_up=None, alpha_down=None, hybrid_mode=False, random_mode=False, random_span=None, 
                  hybrid_lock_steps=None, hybrid_unlock_time=None, hybrid_stability_threshold=None, hybrid_unlock_threshold=None, random_gamified=None,
-                 random_simple_threshold=None, random_simple_steps=None, random_simple_timeout=None, model_path=None, startup_mode=None, walk_steps=None,
-                 phase_align=None, latency_ms=None, start_steps=None, calibration_walk=False, tempo_at_pct=None,
+                 random_simple_threshold=None, random_simple_steps=None, random_simple_timeout=None, model_path=None,
+                 calibration_walk=False, tempo_at_pct=None,
                  score_callback=None):
         self.log_callback = log_callback
         self.session_dir_callback = session_dir_callback
@@ -80,23 +80,10 @@ class SubprocessManager:
         if model_path:
             cmd.extend(["--model-path", str(model_path)])
         
-        # Startup mode parameters
-        if startup_mode == "walk_first":
-            cmd.append("--walk-first")
-            if walk_steps is not None:
-                cmd.extend(["--walk-steps", str(walk_steps)])
-
-        # Beat alignment (IMU firmware): "auto" = on in dynamic/hybrid, off otherwise
-        if phase_align in ("auto", "on", "off"):
-            cmd.extend(["--phase-align", phase_align])
         # Tempo from the strike prediction (Kalman filter, engine/predicted_tempo.py); None = as before
         if tempo_at_pct:
             cmd.extend(["--tempo-at-pct", str(tempo_at_pct)])
-        if latency_ms is not None:
-            cmd.extend(["--latency-ms", f"{float(latency_ms):g}"])
-        if start_steps is not None:
-            cmd.extend(["--start-steps", str(int(start_steps))])
-        # IMU calibration walk: the engine records it at a fixed tempo, without beat alignment
+        # IMU calibration walk: the engine records it at a fixed tempo
         if calibration_walk:
             cmd.append("--calibration-walk")
         

@@ -1,13 +1,12 @@
 """
-Fast closed-loop simulation (Integration Plan §17.4): the real tempo engine, strike
-predictor and phase controller on a fake clock, with a beat-clock stand-in for the MIDI
+Fast closed-loop simulation (Integration Plan §17.4): the real tempo engine and strike
+predictor on a fake clock, with a beat-clock stand-in for the MIDI
 player. A whole walk takes seconds, so settings can be tuned before a real-time run.
 
 Usage (from the repo root):
   .venv\\Scripts\\python.exe server\\utils\\simulation\\fast_loop.py mixed --seed 1
 """
 import argparse
-import math
 import sys
 import types
 from dataclasses import dataclass
@@ -18,7 +17,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # server/, so "utils." imports work
 
 import utils.engine.BPM_estimation as bpm_estimation_module
-import utils.engine.phase_controller as phase_module
+from utils.engine.beat_log import OUTPUT_LATENCY_S
 from utils.engine.strike_tracking import StrikeTracker
 from utils.hardware.comms import handle_step
 from utils.hardware.sensor_stream import SensorStream, ImuMsg, StepMsg
@@ -49,25 +48,6 @@ class BeatClock:
         self._last = 0
         self.playing = True
         self.play_spans.append([self.clock(), None])
-
-    def play_at(self, at_time, bpm):
-        """As BeatClockPlayer.play_at: a whole beat exactly at `at_time`, the song goes on."""
-        lead = max(at_time - self.clock(), 0.0) * bpm / 60.0
-        beat = 0 if not self.beat_times else math.ceil(self._anchor_beat + lead - 1e-9)
-        self.walkingBPM = bpm
-        self._anchor_beat, self._anchor_time = float(beat), at_time
-        self._last = beat - 1
-        self.playing = True
-        self.play_spans.append([at_time, None])
-        return beat
-
-    def pause(self):
-        if not self.playing:
-            return
-        t = self.clock()
-        self._anchor_beat, self._anchor_time = self._beat_at(t), t
-        self.playing = False
-        self.play_spans[-1][1] = t
 
     def _beat_at(self, t):
         if not self.playing:
@@ -108,20 +88,19 @@ class LoopResult:
     beat_t: np.ndarray  # heard beats, seconds since the walk started
     tempo_t: np.ndarray
     tempo_bpm: np.ndarray
-    base_bpm: np.ndarray  # the mode's base tempo, before the phase nudge
+    base_bpm: np.ndarray  # the mode's base tempo
     cadence_bpm: np.ndarray  # the walker's cadence at tempo_t
     with_music: np.ndarray  # per strike: the music was playing (judged); False: waiting / paused
 
 
-def run(scenario: str, seed: int | None, enabled: bool, start_bpm: float = 110.0,
-        settings: phase_module.PhaseSettings | None = None,
+def run(scenario: str, seed: int | None, start_bpm: float = 110.0,
         alpha_up: float | None = None, alpha_down: float | None = None,
         realistic: bool = True, window: int = 3, use_model: bool = True,
         learn_from: str | None = None) -> LoopResult:
     clock = ManualClock()
     fake_time = types.SimpleNamespace(perf_counter=clock, time=clock)
-    saved = phase_module.time, bpm_estimation_module.time
-    phase_module.time = bpm_estimation_module.time = fake_time
+    saved = bpm_estimation_module.time
+    bpm_estimation_module.time = fake_time
     try:
         walker = Walker(parse_scenario(scenario), realistic=realistic, seed=seed)
         rx = SimulatedReceiver(walker, seed=seed, time_source=clock)
@@ -143,10 +122,8 @@ def run(scenario: str, seed: int | None, enabled: bool, start_bpm: float = 110.0
             engine.set_smoothing_alpha_down(alpha_down)
         stream = SensorStream()
         tracker = StrikeTracker(stream, **({"learn_from": learn_from} if learn_from else {}))
-        aligner = phase_module.PhaseAligner(player, tracker, settings, enabled=enabled)
-        engine.phase_aligner = aligner
-        if not (enabled and aligner.settings.start_on_step):
-            player.start()  # as main.py: music right away, unless it starts on the step
+        engine.tracker = tracker
+        player.start()  # music right away
 
         tempo = []
         while not rx.finished:
@@ -158,18 +135,16 @@ def run(scenario: str, seed: int | None, enabled: bool, start_bpm: float = 110.0
                 elif isinstance(msg, StepMsg):
                     bpm, instant_bpm, _, _ = handle_step(raw, player.walkingBPM)
                     number, contact_pc = tracker.on_step(msg)
-                    aligner.on_strike(number, msg.foot, contact_pc)
-                    bpm, use_model = aligner.step_bpm(bpm)
-                    engine.register_step(bpm, instant_bpm, use_model=use_model)
+                    engine.register_step(bpm, instant_bpm, use_model=True)
             engine.update_bpm()
             player.tick()
             if int(round(clock.t / TICK_S)) % 20 == 0:
                 tempo.append((clock.t, player.walkingBPM, engine.base_bpm))
     finally:
-        phase_module.time, bpm_estimation_module.time = saved
+        bpm_estimation_module.time = saved
 
     start = rx._boot + rx._walk_start
-    latency = aligner.settings.latency_s
+    latency = OUTPUT_LATENCY_S
     beats = np.array(sorted(player.beat_times.values())) + latency - start
     strikes = np.array([s.hs for s in rx.legs.strikes])
     nearest = beats[np.abs(beats[None, :] - strikes[:, None]).argmin(axis=1)]
@@ -207,8 +182,7 @@ def main():
     parser.add_argument("scenario")
     parser.add_argument("--seed", type=int, default=None)
     args = parser.parse_args()
-    for name, enabled in (("alignment off", False), ("alignment on ", True)):
-        print(f"{name}: {summary(run(args.scenario, args.seed, enabled))}")
+    print(summary(run(args.scenario, args.seed)))
 
 
 if __name__ == "__main__":

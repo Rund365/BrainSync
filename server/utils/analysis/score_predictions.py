@@ -14,8 +14,7 @@ the fastest messages reach; MIN_LINK_S is added for the radio and USB.
 
 The IMU predicts the real contact, and the FSR fires a little after it, so the error has a steady
 offset; its median is reported, and "within" counts the strikes within ±GOOD_MS of that offset.
-The beat can still be moved until about 80 ms before the strike (phase_controller: latency_s 30 ms
-+ t_min_s 50 ms), so that horizon is the one that counts.
+The prediction 80 ms before the strike is the one that counts (the live score: prediction_score.LEAD_S).
 
 The IMU axes come from a calibration walk: --calibration, or the file saved in the session's
 meta.json. Without one there are no IMU gait events, only the rhythm (gait/calibration.py).

@@ -4,8 +4,7 @@ where the source of the error is".)
 
 For every FSR heel strike (ground truth) the session is replayed through the engine exactly as
 score_predictions.py does (IMU only), and the prediction that was current 80 ms before the strike
-is compared with it. 80 ms is the last moment the beat can still be moved (phase_controller:
-latency 30 ms + t_min 50 ms). The FSR fires a little after the real contact, so the error has a
+is compared with it (80 ms ahead, as the live score: prediction_score.LEAD_S). The FSR fires a little after the real contact, so the error has a
 steady offset per session and foot; the median is removed. A prediction more than GOOD_MS from
 that, or no prediction at all, is an error.
 
@@ -53,7 +52,7 @@ from utils.prediction_model.strike_predictor import StrikePredictor
 RIGHT, LEFT = 1, 2
 FOOT_NAME = {RIGHT: "right", LEFT: "left"}
 HORIZON_S = 0.080  # the beat can still be moved until this long before the strike
-GOOD_MS = 30  # "on the step" (score_predictions.py, simulation/compare.py)
+GOOD_MS = 30  # "on the step" (score_predictions.py)
 MATCH_S = (-0.15, 0.05)  # IMU landing - FSR strike of the same step (engine/strike_tracking.py)
 LOOK_BACK_S = 1.0  # OURS: the second before a strike is searched for the cause
 GAP_S = 0.015  # OURS: samples come every 10 ms; a longer gap means samples were lost

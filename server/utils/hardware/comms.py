@@ -4,7 +4,7 @@ from ..session.logger import Logger
 
 BAUD = 921600  # receiver firmware with the IMUs (protocol 2)
 LEGACY_BAUD = 115200  # receiver firmware before the IMUs (protocol 1)
-PROTOCOL_VERSION = 2  # newest serial protocol this code understands
+PROTOCOL_VERSION = 3  # newest serial protocol this code understands (3: the IMU lines also carry the FSR values)
 
 
 def open_receiver(port: str, logger: Logger, baud: int | None = None, timeout: float = 0.2) -> serial.Serial:

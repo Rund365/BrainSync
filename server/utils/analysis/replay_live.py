@@ -2,7 +2,7 @@
 Replay recorded sessions through the live code path and score it (Tom, meeting 2026-12-16).
 
 Each session's receiver lines are rebuilt from imu_data.csv and strikes.csv and fed, in PC-arrival
-order, through SensorStream -> StrikeTracker -> PhaseAligner (off, as we run) -> BPM_estimation
+order, through SensorStream -> StrikeTracker -> BPM_estimation
 with its LGBM model, on a fake clock, exactly as main.py wires them. Options are the live ones
 (--tempo-at-pct, learning from the FSR, the saved foot-path model).
 
@@ -85,11 +85,15 @@ class _Rows:
 def _lines(folder: Path) -> list:
     imu = pd.read_csv(folder / "imu_data.csv")
     st = pd.read_csv(folder / "strikes.csv")
+    fsr = "fsr_l" in imu.columns and imu.fsr_l.notna().any()  # protocol 3 recordings carry the FSR values
     out = []
     for r in imu.itertuples(index=False):
         v = (1 if r.valid_l else 0) | (2 if r.valid_r else 0)
         vals = (r.l_ax, r.l_ay, r.l_az, r.l_gx, r.l_gy, r.l_gz, r.r_ax, r.r_ay, r.r_az, r.r_gx, r.r_gy, r.r_gz)
-        out.append((r.pc_t, f"IMU,{r.seq},{r.sender_t_us},{v}," + ",".join(str(int(x)) for x in vals)))
+        line = f"IMU,{r.seq},{r.sender_t_us},{v}," + ",".join(str(int(x)) for x in vals)
+        if fsr and r.fsr_l == r.fsr_l:  # not NaN
+            line += f",{int(r.fsr_l)},{int(r.fsr_r)}"
+        out.append((r.pc_t, line))
     for r in st.itertuples(index=False):
         out.append((r.pc_t, f"STEP,{r.seq},{r.sender_t_us},{r.foot},{r.interval_ms},{r.fsr_value},"
                              f"{r.instant_bpm},{r.avg_bpm}"))
@@ -109,13 +113,12 @@ def run(folder: Path, tempo_pct: float | None = None, learn_from: str | None = N
             stub.set_backend = lambda *a, **k: None
             sys.modules["mido"] = stub
     import utils.engine.BPM_estimation as em
-    import utils.engine.phase_controller as pm
     import utils.engine.strike_tracking as stm
     from utils.engine.predicted_tempo import PredictedTempo
     from utils.gait.calibration import mounting_from, up_from
     from utils.hardware.sensor_stream import ImuMsg, SensorStream, StepMsg
-    saved_time = em.time, pm.time
-    em.time = pm.time = _fake_time
+    saved_time = em.time
+    em.time = _fake_time
     try:
         cal = calibration or json.loads((folder / "meta.json").read_text())["imu_calibration"]
         lines = _lines(folder)
@@ -128,7 +131,6 @@ def run(folder: Path, tempo_pct: float | None = None, learn_from: str | None = N
         marks = []  # (foot, sender time) of every strike the predictor learned from
         teach = tracker.predictor.on_strike
         tracker.predictor.on_strike = lambda foot, t: (marks.append((foot, t)), teach(foot, t))[1]
-        aligner = pm.PhaseAligner(player, tracker, enabled=False, sensor_logger=log)
         lgbm = None
         if model:
             from utils.prediction_model.LGBM_predictor import LGBMPredictor
@@ -136,7 +138,7 @@ def run(folder: Path, tempo_pct: float | None = None, learn_from: str | None = N
         engine = em.BPM_estimation(player, _Quiet(), smoothing_window=3, prediction_model=lgbm)
         if lgbm:
             engine._warmup_done.wait(timeout=60)
-        engine.phase_aligner = aligner
+        engine.tracker = tracker
         if tempo_pct is not None:
             engine.predicted_tempo = PredictedTempo(tempo_pct, log=log)
             tracker.on_imu_strike = engine.predicted_tempo.on_imu_strike  # as main.py
@@ -152,8 +154,7 @@ def run(folder: Path, tempo_pct: float | None = None, learn_from: str | None = N
                 elif isinstance(msg, StepMsg):
                     at_strike.append(player.walkingBPM)
                     number, contact = tracker.on_step(msg)
-                    aligner.on_strike(number, msg.foot, contact)
-                    bpm, use_model = aligner.step_bpm(msg.avg_bpm)
+                    bpm, use_model = msg.avg_bpm, True
                     if engine.predicted_tempo is not None:  # as main.py
                         filtered = engine.predicted_tempo.on_step(msg.sender_s, msg.foot)
                         if filtered is not None:
@@ -175,7 +176,7 @@ def run(folder: Path, tempo_pct: float | None = None, learn_from: str | None = N
                 "readings": engine.predicted_tempo.readings if engine.predicted_tempo else 0,
                 "path_rows": tracker.predictor.path_rows()}
     finally:
-        em.time, pm.time = saved_time
+        em.time = saved_time
 
 
 def kept(folder: Path, s: np.ndarray, t0: float) -> np.ndarray:

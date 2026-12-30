@@ -22,20 +22,50 @@ from utils.engine.strike_tracking import StrikeTracker
 from utils.gait.calibration import CALIBRATION_FILE, load_calibration, mounting_from, up_from
 PATH_ROWS_FILE = CALIBRATION_FILE.with_name("foot_path_rows.npz")  # the foot-path models' training rows, kept between sessions
 PATH_START_FILE = CALIBRATION_FILE.with_name("foot_path_start.npz")  # rows of the 06.12 walks, for a PC with none yet (train_foot_path.py)
-from utils.engine.phase_controller import PhaseAligner, PhaseSettings
+from utils.engine.beat_log import BeatLog, OUTPUT_LATENCY_S
 from utils.engine.sensor_health import SensorHealth
 from utils.engine.predicted_tempo import PredictedTempo
 from utils.session.logger import Logger
 from utils.session.sensor_logger import SensorLogger
 from utils.engine.BPM_estimation import BPM_estimation
 from utils.hardware.comms import (session_handshake, handle_engine_command, handle_step, send_calibration_command,
-                                  open_receiver)
+                                  send_session_command, open_receiver)
 from utils.prediction_model.LGBM_predictor import LGBMPredictor
 from utils.simulation.walker import Walker, parse_scenario
 from utils.simulation.simulated_receiver import SimulatedReceiver
 from utils.session.plotter import generate_post_session_plot
 from utils.paths import get_sim_logs_dir
 # from utils.safety import safe_execute
+
+PACE_STEPS = 4  # OURS: the music starts at the mean pace of the last 4 steps (the pace right now)
+CAL_WEIGHT_WALK = 30000  # CAL_WEIGHT argument: the sender sets its FSR levels from the first steps (as in the sender firmware)
+STOP_BPM = 40.0  # a step more than 1.5 s after the one before is a stop: the step count starts again (OURS)
+
+
+class MusicStart:
+    """Dynamic and hybrid mode: the music waits for the first steps, then starts at the walker's
+    pace. The sender sets its FSR levels from the same first steps (CAL_WEIGHT_WALK)."""
+
+    def __init__(self, bpm_estimation, logger, notify, steps: int):
+        self.engine, self.logger, self.notify, self.steps = bpm_estimation, logger, notify, steps
+        self.instant = []  # step-to-step BPM since walking started
+
+    def on_step(self, instant_bpm: float):
+        if self.engine.player.playing or self.steps <= 0:
+            return
+        if instant_bpm < STOP_BPM:  # first step, or after a stop
+            self.instant = []
+        else:
+            self.instant.append(instant_bpm)
+        count = len(self.instant) + 1
+        if count < self.steps or len(self.instant) < PACE_STEPS:
+            self.notify(f"Walk: step {count}/{self.steps}, the music starts at your pace")
+            return
+        bpm = sum(self.instant[-PACE_STEPS:]) / PACE_STEPS
+        self.engine.start_music(bpm)
+        self.logger.log(f"Music started after {count} steps at {bpm:.1f} BPM (the last {PACE_STEPS} steps)")
+        self.notify("Music started! Continue walking.")
+
 
 #parse the arguments
 def parse_args() -> argparse.Namespace:
@@ -178,15 +208,11 @@ def parse_args() -> argparse.Namespace:
         help="Run weight calibration only (provide margin), then exit",
     )
     parser.add_argument(
-        "--walk-first",
-        action="store_true",
-        help="Wait for user to walk N steps before starting music",
-    )
-    parser.add_argument(
-        "--walk-steps",
+        "--start-steps",
         type=int,
         default=10,
-        help="Number of steps to collect before starting music in walk-first mode (default: 10)",
+        help="Dynamic and hybrid mode: the music starts after this many steps, at the pace of the last "
+             f"{PACE_STEPS} (default: 10; the sender sets its FSR levels from the same steps); 0 = right away",
     )
     parser.add_argument(
         "--simulate",
@@ -216,76 +242,11 @@ def parse_args() -> argparse.Namespace:
              "2 = planned IMU firmware (STEP, IMU, LIFT, STATUS, RXSTAT). Default: 2",
     )
     parser.add_argument(
-        "--phase-align",
-        choices=("auto", "on", "off"),
-        default="auto",
-        help="Nudge the tempo so beats land on predicted foot strikes (needs IMU firmware). "
-             "auto = on in dynamic and hybrid mode, off in manual and random mode",
-    )
-    parser.add_argument(
         "--tempo-at-pct",
         default=None,
         help="Set the tempo from the FSR steps and the strike prediction, read at these %% of each step "
              "(e.g. 40,50,65,80) before the foot lands, combined by a Kalman filter (engine/predicted_tempo.py, "
              "chosen on the 10.12 recordings). Default: off, the receiver's average and the LGBM blend as before",
-    )
-    parser.add_argument(
-        "--latency-ms",
-        type=float,
-        default=30.0,
-        help="Output latency: time from sending a MIDI note to hearing it (default: 30; "
-             "measure it with server/utils/analysis/measure_latency.py)",
-    )
-    defaults = PhaseSettings()
-    parser.add_argument(
-        "--phase-kp",
-        type=float,
-        default=None,
-        help=f"Share of a beat's timing error corrected per beat (default: {defaults.kp}). "
-             "Lower = calmer tempo, beats less exactly on the steps",
-    )
-    parser.add_argument(
-        "--phase-deadband-ms",
-        type=float,
-        default=None,
-        help=f"Timing errors up to this are left alone (default: {defaults.deadband_s * 1000:.0f})",
-    )
-    parser.add_argument(
-        "--phase-max-nudge",
-        type=float,
-        default=None,
-        help=f"Largest tempo change for alignment, in percent (default: {defaults.delta_max * 100:.0f})",
-    )
-    parser.add_argument(
-        "--phase-reset-ms",
-        type=float,
-        default=None,
-        help=f"From this timing error on (e.g. restarting after standing), the next beat alone is "
-             f"stretched or squeezed to land on the step; 0 = off (default: {defaults.reset_s * 1000:.0f})",
-    )
-    parser.add_argument(
-        "--standing",
-        choices=("pause", "hold", "slow"),
-        default=None,
-        help="With phase alignment on, when you stand still: pause the music and restart it on your "
-             "steps (pause, default), keep playing at the last tempo (hold), "
-             "or slow the music down as without alignment (slow)",
-    )
-    parser.add_argument(
-        "--start-steps",
-        type=int,
-        default=None,
-        help="With phase alignment on, the music starts (and restarts after standing) on the step "
-             f"after this many steps, at their pace (default: {defaults.start_steps}); "
-             "0 = start the music right away as without alignment",
-    )
-    parser.add_argument(
-        "--max-tempo-change",
-        type=float,
-        default=None,
-        help="With phase alignment on, each beat may be at most this many percent faster or slower "
-             f"than the one before, so tempo changes are gradual; 0 = no limit "
-             f"(default: {defaults.max_change_per_beat * 100:.0f})",
     )
     parser.add_argument(
         "--baud",
@@ -297,7 +258,7 @@ def parse_args() -> argparse.Namespace:
         "--calibration-walk",
         action="store_true",
         help="Record an IMU calibration walk (stand still 5 s, walk straight ahead about 20 steps, stand "
-             "still 5 s): fixed tempo, no beat alignment. Then run utils/analysis/calibrate_imus.py on the session",
+             "still 5 s): fixed tempo. Then run utils/analysis/calibrate_imus.py on the session",
     )
     parser.add_argument(
         "--no-audio",
@@ -321,30 +282,7 @@ def start_stdin_listener(command_queue):
     t = threading.Thread(target=_listen, daemon=True)
     t.start()
 
-def phase_settings(args) -> PhaseSettings:
-    """Phase controller settings: defaults, with the command-line overrides."""
-    overrides = {"latency_s": args.latency_ms / 1000.0}
-    if getattr(args, "phase_kp", None) is not None:
-        overrides["kp"] = args.phase_kp
-    if getattr(args, "phase_deadband_ms", None) is not None:
-        overrides["deadband_s"] = args.phase_deadband_ms / 1000.0
-    if getattr(args, "phase_max_nudge", None) is not None:
-        overrides["delta_max"] = args.phase_max_nudge / 100.0
-    if getattr(args, "phase_reset_ms", None) is not None:
-        overrides["reset_s"] = args.phase_reset_ms / 1000.0 if args.phase_reset_ms > 0 else None
-    if getattr(args, "standing", None) is not None:
-        overrides["pause_when_standing"] = args.standing == "pause"
-        overrides["hold_when_standing"] = args.standing == "hold"
-    if getattr(args, "start_steps", None) is not None:
-        overrides["start_on_step"] = args.start_steps > 0
-        if args.start_steps > 0:
-            overrides["start_steps"] = args.start_steps
-    if getattr(args, "max_tempo_change", None) is not None:
-        overrides["max_change_per_beat"] = args.max_tempo_change / 100.0 if args.max_tempo_change > 0 else None
-    return PhaseSettings(**overrides)
-
-
-def _process_line(line_str, arrival, stream, tracker, aligner, sensor_logger, bpm_estimation, logger, player,
+def _process_line(line_str, arrival, stream, tracker, music_start, sensor_logger, bpm_estimation, logger, player,
                   health=None):
     """Route one receiver line: steps to the BPM engine and the strike predictor, IMU to the feet."""
     # TWEAK: Check for BUTTON messages first (BTN,<delta>)
@@ -364,7 +302,9 @@ def _process_line(line_str, arrival, stream, tracker, aligner, sensor_logger, bp
     if isinstance(msg, ImuMsg):
         tracker.on_imu(msg)
         sensor_logger.row("imu_data", [msg.t_us, f"{arrival:.6f}", msg.seq, int(msg.valid_left),
-                                       int(msg.valid_right), *msg.left.tolist(), *msg.right.tolist()])
+                                       int(msg.valid_right), *msg.left.tolist(), *msg.right.tolist(),
+                                       "" if msg.fsr_left is None else msg.fsr_left,
+                                       "" if msg.fsr_right is None else msg.fsr_right])
         return
     if isinstance(msg, LiftMsg):
         sensor_logger.row("gait_events", [f"{msg.sender_s:.4f}", "", msg.foot, "LIFT", ""])
@@ -388,10 +328,9 @@ def _process_line(line_str, arrival, stream, tracker, aligner, sensor_logger, bp
 
     use_model = True
     if isinstance(msg, StepMsg):
-        bpm_estimation.tempo_score.on_step(msg.sender_s, player.walkingBPM)  # the music when the foot landed
+        if player.playing:
+            bpm_estimation.tempo_score.on_step(msg.sender_s, player.walkingBPM)  # the music when the foot landed
         number, contact_pc = tracker.on_step(msg)
-        aligner.on_strike(number, msg.foot, contact_pc)
-        bpm, use_model = aligner.step_bpm(bpm)
         if bpm_estimation.predicted_tempo is not None:  # --tempo-at-pct: the step goes through the filter
             filtered = bpm_estimation.predicted_tempo.on_step(msg.sender_s, msg.foot)
             if filtered is not None:
@@ -402,7 +341,9 @@ def _process_line(line_str, arrival, stream, tracker, aligner, sensor_logger, bp
 
     # register the step and log the data
     bpm_estimation.register_step(bpm, instant_bpm, use_model=use_model)
-    logger.log_data(event_epoch, player.walkingBPM, bpm, step_event=True, instant_bpm=instant_bpm)
+    music_start.on_step(instant_bpm)
+    logger.log_data(event_epoch, player.walkingBPM if player.playing else 0, bpm, step_event=True,
+                    instant_bpm=instant_bpm)
     logger.log(f"Processed: BPM={bpm:.2f}")
     if isinstance(msg, StepMsg):
         _send_score(tracker, bpm_estimation.tempo_score, logger, event_epoch)
@@ -451,80 +392,11 @@ def _notify(status_callback, message):
     print(f"NOTIFICATION:{message}")
     sys.stdout.flush()
 
-def _collect_calibration_steps(ser, player, logger, status_callback, stop_event, num_steps):
-    """Collect calibration steps and return list of BPMs."""
-    logger.log(f"WALK-FIRST MODE: Collecting {num_steps} calibration steps...")
-    _notify(status_callback, f"Please begin walking. Collecting {num_steps} steps...")
-    
-    bpms = []
-    ser.timeout = 0.2
-    
-    while len(bpms) < num_steps:
-        if stop_event and stop_event.is_set():
-            logger.log("Session stopped during calibration.")
-            return None
-            
-        if raw_line := ser.readline():
-            try:
-                bpm, instant_bpm, _, _ = handle_step(raw_line, player.walkingBPM)
-                bpms.append(bpm)
-                logger.log_data(time.time(), 0, bpm, step_event=True, instant_bpm=instant_bpm)
-                logger.log(f"Calibration step {len(bpms)}/{num_steps}: {bpm:.1f} BPM")
-                status_callback(f"Calibrating... {len(bpms)}/{num_steps} steps")
-            except ValueError:
-                continue
-    
-    return bpms
-
-def handle_startup_mode(args, ser, player, logger, bpm_estimation, status_callback, stop_event,
-                        start_on_step=False):
-    """Handle startup: walk-first (calibrate then play), music-first (play immediately), or
-    start on the step (phase alignment starts the music once it knows the pace)."""
-    if start_on_step and not getattr(args, 'walk_first', False):
-        logger.log("Music starts on your steps, once the pace is known")
-        logger.log_data(time.time(), player.walkingBPM, player.walkingBPM, step_event=False)
-        _notify(status_callback, "System ready - Please begin walking! The music starts on your steps.")
-        ser.timeout = 0
-        return True
-
-    if getattr(args, 'walk_first', False):
-        # Calibrate from walking steps
-        bpms = _collect_calibration_steps(ser, player, logger, status_callback, stop_event, 
-                                          getattr(args, 'walk_steps', 10))
-        if not bpms:
-            return False
-        
-        # Start music at calibrated BPM
-        avg_bpm = sum(bpms) / len(bpms)
-        player.set_BPM(avg_bpm)
-        player.start()
-        logger.log(f"Calibration complete. Starting music at {avg_bpm:.1f} BPM")
-        
-        # Pre-fill prediction model and seed graph data
-        for bpm in bpms:
-            bpm_estimation.register_step(bpm, bpm)
-        logger.log_data(time.time(), player.walkingBPM, avg_bpm, step_event=False)
-        
-        _notify(status_callback, "Music started! Continue walking.")
-    else:
-        # Start music immediately at default BPM
-        player.start()
-        logger.log("Running main loop...")
-        
-        # Seed initial GUI data so graph starts immediately
-        logger.log_data(time.time(), player.walkingBPM, player.walkingBPM, step_event=False)
-        
-        _notify(status_callback, "System ready - Please begin walking!")
-    
-    ser.timeout = 0  # Non-blocking for main loop
-    return True
-
 def main(args, status_callback=print, stop_event=None, session_dir_callback=None, command_queue=None):
     midi_path = args.midi_path
     calibration_walk = getattr(args, "calibration_walk", False)
     if calibration_walk:  # the walk only has to be recorded: fixed tempo, no beat alignment
-        args.manual, args.hybrid, args.random, args.phase_align = True, False, False, "off"
-        args.walk_first = False  # walk-first waits for steps before recording; the standing start must be recorded
+        args.manual, args.hybrid, args.random = True, False, False  # music right away: the standing start is recorded
     smoothing_window = getattr(args, 'smoothing', 3)
     stride = getattr(args, 'stride', 1)
     
@@ -561,6 +433,7 @@ def main(args, status_callback=print, stop_event=None, session_dir_callback=None
         stride=stride,
         run_type=run_type,
         logs_dir=get_sim_logs_dir() if getattr(args, "simulate", None) else None,
+        calibration=getattr(args, "calibration_walk", False),
     )
     
     # OUTPUT SESSION DIR FOR GUI PARSING
@@ -664,25 +537,22 @@ def main(args, status_callback=print, stop_event=None, session_dir_callback=None
     # runtime serial reads should be non-blocking to avoid slowing playback
     ser.timeout = 0
     
-    phase_align = args.phase_align
-    if phase_align == "auto":
-        phase_align = "on" if run_type in ("dynamic", "hybrid") else "off"
-    if phase_align == "on" and protocol < 2:
-        _notify(status_callback, "WARNING: the receiver did not answer as IMU firmware (old firmware, or it "
-                                 "missed the VERSION question). Beats follow the tempo only, not your steps.")
-        logger.log("Phase alignment needs the IMU firmware (protocol 2); following the tempo only")
-        phase_align = "off"
-    settings = phase_settings(args)
+    # FSR levels: the sender sets them from the first 5 steps of each foot (the levels from the
+    # Calibrate weight button, or the last session, are replaced)
+    if not getattr(args, "simulate", None):
+        send_session_command(ser, logger, f"CAL_WEIGHT,{CAL_WEIGHT_WALK}")
+    start_steps = args.start_steps if run_type in ("dynamic", "hybrid") and not calibration_walk else 0
+    music_start = MusicStart(bpm_estimation, logger, lambda message: _notify(status_callback, message), start_steps)
+    if start_steps > 0:
+        logger.log(f"Music starts after {start_steps} steps, at the pace of the last {PACE_STEPS}")
+        logger.log_data(time.time(), 0, player.walkingBPM, step_event=False)
+        _notify(status_callback, f"Please begin walking. The music starts after {start_steps} steps, at your pace.")
+    else:
+        player.start()
+        logger.log("Running main loop...")
+        logger.log_data(time.time(), player.walkingBPM, player.walkingBPM, step_event=False)  # graph starts now
+        _notify(status_callback, "System ready - Please begin walking!")
 
-    # ------------------------------------------------------------------
-    # STARTUP MODE: Walk-First vs Music-First vs start on the step
-    # ------------------------------------------------------------------
-    startup_success = handle_startup_mode(args, ser, player, logger, bpm_estimation, status_callback, stop_event,
-                                          start_on_step=phase_align == "on" and settings.start_on_step)
-    if not startup_success:
-        if ser: ser.close()
-        return player, logger, bpm_estimation
-    
     # ------------------------------------------------------------------
     # STDIN LISTENER (For Subprocess Mode)
     # If no external queue is provided, we create one and listen to STDIN.
@@ -695,7 +565,7 @@ def main(args, status_callback=print, stop_event=None, session_dir_callback=None
         start_stdin_listener(command_queue)
 
     # ------------------------------------------------------------------
-    # SENSOR PIPELINE: reader thread -> IMU strike prediction -> phase alignment
+    # SENSOR PIPELINE: reader thread -> IMU strike prediction
     # ------------------------------------------------------------------
     stream = SensorStream()
     sensor_logger = SensorLogger(logger.path)
@@ -715,11 +585,8 @@ def main(args, status_callback=print, stop_event=None, session_dir_callback=None
                                  "stand still 5 s, then stop the session")
     tracker = StrikeTracker(stream, sensor_logger, mounting_from(imu_calibration) if imu_calibration else None,
                             up_from(imu_calibration))
-    aligner = PhaseAligner(player, tracker, settings, enabled=phase_align == "on", sensor_logger=sensor_logger,
-                           notify=lambda message: _notify(status_callback, message))
-    if getattr(args, "walk_first", False):
-        aligner.settings.start_on_step = False  # walk-first already started the music
-    bpm_estimation.phase_aligner = aligner
+    bpm_estimation.tracker = tracker
+    bpm_estimation.beat_log = BeatLog(player, sensor_logger)
     if not getattr(args, "simulate", None):  # the foot-path models start from the earlier sessions (or the 06.12 walks)
         for rows_file in (PATH_ROWS_FILE, PATH_START_FILE):
             rows = tracker.predictor.load_path_file(rows_file)
@@ -733,13 +600,6 @@ def main(args, status_callback=print, stop_event=None, session_dir_callback=None
         logger.log(f"Tempo from the FSR steps and the strike prediction at {pcts} % of each step "
                    "(Kalman filter, engine/predicted_tempo.py)")
     health = SensorHealth(logger, tracker, stream, protocol)
-    s = aligner.settings
-    logger.log(f"Phase alignment {phase_align} (output latency {s.latency_s * 1000:.0f} ms, kp {s.kp}, "
-               f"dead-band {s.deadband_s * 1000:.0f} ms, max nudge {s.delta_max * 100:.0f}%, "
-               f"phase reset {f'{s.reset_s * 1000:.0f} ms' if s.reset_s else 'off'}, "
-               f"start: {f'on the step after {s.start_steps} steps' if s.start_on_step else 'right away'}, "
-               f"standing: {'pause' if s.pause_when_standing else 'hold' if s.hold_when_standing else 'slow'}, "
-               f"max tempo change {f'{s.max_change_per_beat * 100:.0f}% per beat' if s.max_change_per_beat else 'off'})")
     reader = SerialReader(ser)
     reader.start()
 
@@ -774,7 +634,7 @@ def main(args, status_callback=print, stop_event=None, session_dir_callback=None
         # In manual mode this still emits log packets each loop for plotting.
         # Everything the receiver sent since the last pass (read by the reader thread)
         for arrival, line_str in reader.drain():
-            _process_line(line_str, arrival, stream, tracker, aligner, sensor_logger, bpm_estimation, logger, player,
+            _process_line(line_str, arrival, stream, tracker, music_start, sensor_logger, bpm_estimation, logger, player,
                           health)
 
         # ANIMATION: Run update_bpm() every loop iteration (manual or dynamic).
@@ -801,7 +661,7 @@ def main(args, status_callback=print, stop_event=None, session_dir_callback=None
     sensor_logger.close(meta={
         "strike_tracking": tracker.state(),
         "tempo_score": bpm_estimation.tempo_score.summary(),
-        "phase_alignment": aligner.state(),
+        "output_latency_s": OUTPUT_LATENCY_S,
         "predicted_tempo": bpm_estimation.predicted_tempo.state() if bpm_estimation.predicted_tempo else None,
         "link": stream.stats.summary(),
         "receiver_protocol": protocol,
@@ -830,4 +690,4 @@ def _safe_console():
 
 if __name__ == "__main__":
     _safe_console()
-    main(parse_args())
+    main(parse_args())

@@ -53,13 +53,8 @@ except ImportError:
 DEFAULT_SMOOTHING_WINDOW = 3  # Line 6: int smoothingWindow = 3
 DEFAULT_UPDATE_STRIDE = 1     # Line 7: int updateStride = 1
 
-# Beat alignment (IMU firmware): GUI label -> main.py --phase-align value
-PHASE_ALIGN_CHOICES = {"Auto": "auto", "On": "on", "Off": "off"}
-# Tempo from the strike prediction: GUI label -> main.py --tempo-at-pct value (None = not passed)
-PREDICTED_TEMPO_CHOICES = {"Off": None, "On": "40,50,65,80"}
-DEFAULT_LATENCY_MS = 30  # main.py's default until the sound delay is measured
-DEFAULT_START_STEPS = 10  # steps (with the IMUs calibrated) before the music starts, as in PhaseSettings
-USER_SETTINGS_FILE = "user_settings.json"  # in server/, remembered between runs (not in git)
+# Tempo from the FSR steps and the strike prediction at these % of each step (main.py --tempo-at-pct)
+TEMPO_AT_PCT = "40,50,65,80"
 
 # Get smoothing alpha defaults from BPM_estimation (will be set after class check)
 DEFAULT_SMOOTHING_UP = 0.1    # Will try to read from BPM_estimation
@@ -528,89 +523,6 @@ class GuiApp:
         self.subject_var = tk.StringVar()
         self.session_var = tk.StringVar()
         
-        # --- STARTUP MODE ---
-        section("Startup Mode")
-        startup_container = ttk.Frame(sidebar, style="Card.TFrame")
-        startup_container.pack(fill="x", pady=(0, 5))
-        
-        self.startup_mode_var = tk.StringVar(value="music_first")
-        ttk.Radiobutton(startup_container, text="🎵  Music First (Default BPM)", 
-                       value="music_first", variable=self.startup_mode_var,
-                       command=self.on_startup_mode_change).pack(anchor="w", pady=6)
-        ttk.Radiobutton(startup_container, text="🚶  Walk First (Detected BPM)", 
-                       value="walk_first", variable=self.startup_mode_var,
-                       command=self.on_startup_mode_change).pack(anchor="w", pady=6)
-        
-        # Walk steps count input (only shown when walk_first is selected)
-        self.walk_steps_frame = ttk.Frame(sidebar, style="Card.TFrame")
-        walk_steps_row = ttk.Frame(self.walk_steps_frame, style="Card.TFrame")
-        walk_steps_row.pack(fill="x", pady=(5, 0))
-        
-        ttk.Label(walk_steps_row, text="Calibration Steps:", 
-                 style="CardLabel.TLabel", font=("Segoe UI", 9)).pack(side="left", padx=(10, 5))
-        self.walk_steps_var = tk.StringVar(value="10")
-        ttk.Entry(walk_steps_row, textvariable=self.walk_steps_var, 
-                 width=8, font=("Segoe UI", 10)).pack(side="left", padx=(0, 5))
-        ttk.Label(walk_steps_row, text="steps", 
-                 style="CardLabel.TLabel", font=("Segoe UI", 9)).pack(side="left")
-        # Initially hidden
-        
-        # --- BEAT ALIGNMENT (IMU) ---
-        section("Beat Alignment (IMU)")
-        self.user_settings = self._load_user_settings()
-
-        align_row = ttk.Frame(sidebar, style="Card.TFrame")
-        align_row.pack(fill="x", pady=(0, 6))
-        ttk.Label(align_row, text="Align beats:", style="CardLabel.TLabel",
-                  font=("Segoe UI", 9)).pack(side="left", padx=(0, 5))
-        saved_align = self.user_settings.get("phase_align", "Auto")
-        self.phase_align_var = tk.StringVar(value=saved_align if saved_align in PHASE_ALIGN_CHOICES else "Auto")
-        align_combo = ttk.Combobox(align_row, textvariable=self.phase_align_var, state="readonly", width=7,
-                                   values=list(PHASE_ALIGN_CHOICES))
-        align_combo.pack(side="left")
-        align_combo.bind("<<ComboboxSelected>>", self._save_user_settings)
-        ttk.Button(align_row, text="i", style="Help.TButton", width=2,
-                   command=self.show_alignment_help).pack(side="left", padx=5)
-
-        tempo_row = ttk.Frame(sidebar, style="Card.TFrame")
-        tempo_row.pack(fill="x", pady=(0, 6))
-        ttk.Label(tempo_row, text="Tempo from prediction:", style="CardLabel.TLabel",
-                  font=("Segoe UI", 9)).pack(side="left", padx=(0, 5))
-        saved_tempo = self.user_settings.get("predicted_tempo", "Off")
-        self.predicted_tempo_var = tk.StringVar(value=saved_tempo if saved_tempo in PREDICTED_TEMPO_CHOICES else "Off")
-        tempo_combo = ttk.Combobox(tempo_row, textvariable=self.predicted_tempo_var, state="readonly", width=5,
-                                   values=list(PREDICTED_TEMPO_CHOICES))
-        tempo_combo.pack(side="left")
-        tempo_combo.bind("<<ComboboxSelected>>", self._save_user_settings)
-
-        latency_row = ttk.Frame(sidebar, style="Card.TFrame")
-        latency_row.pack(fill="x", pady=(0, 6))
-        ttk.Label(latency_row, text="Sound delay:", style="CardLabel.TLabel",
-                  font=("Segoe UI", 9)).pack(side="left", padx=(0, 5))
-        self.latency_ms_var = tk.StringVar(value=f"{self.user_settings.get('latency_ms', DEFAULT_LATENCY_MS):g}")
-        latency_entry = ttk.Entry(latency_row, textvariable=self.latency_ms_var, width=6, font=("Segoe UI", 10))
-        latency_entry.pack(side="left", padx=(0, 5))
-        latency_entry.bind("<Return>", self._save_user_settings)
-        latency_entry.bind("<FocusOut>", self._save_user_settings)
-        ttk.Label(latency_row, text="ms", style="CardLabel.TLabel", font=("Segoe UI", 9)).pack(side="left")
-
-        steps_row = ttk.Frame(sidebar, style="Card.TFrame")
-        steps_row.pack(fill="x", pady=(0, 6))
-        ttk.Label(steps_row, text="Steps before music:", style="CardLabel.TLabel",
-                  font=("Segoe UI", 9)).pack(side="left", padx=(0, 5))
-        self.start_steps_var = tk.StringVar(value=str(self.user_settings.get("start_steps", DEFAULT_START_STEPS)))
-        steps_entry = ttk.Entry(steps_row, textvariable=self.start_steps_var, width=4, font=("Segoe UI", 10))
-        steps_entry.pack(side="left", padx=(0, 5))
-        steps_entry.bind("<Return>", self._save_user_settings)
-        steps_entry.bind("<FocusOut>", self._save_user_settings)
-
-        self.btn_measure_latency = ttk.Button(sidebar, text="🎤  Measure sound delay", style="Compact.TButton",
-                                              command=self.measure_latency)
-        self.btn_measure_latency.pack(fill="x", pady=(2, 0))
-        self.latency_status_var = tk.StringVar(value=self._latency_status_text())
-        ttk.Label(sidebar, textvariable=self.latency_status_var, style="CardSub.TLabel", font=("Segoe UI", 8),
-                  wraplength=230, justify="left").pack(anchor="w", pady=(4, 0))
-
         # --- INFO ABOUT MODE SETTINGS TAB ---
         info_frame = ttk.Frame(sidebar, style="Card.TFrame", padding=10)
         info_frame.pack(fill="x", pady=(15, 0))
@@ -1194,149 +1106,6 @@ class GuiApp:
             if original:  # Only complain if they actually entered something invalid
                 self.log(f"❌ Invalid Unlock Threshold '{original}' - enter a number (5.0-50.0)")
 
-    def on_startup_mode_change(self):
-        """Show/hide walk steps input based on startup mode selection."""
-        if self.startup_mode_var.get() == "walk_first":
-            self.walk_steps_frame.pack(fill="x", pady=(0, 10), after=self.walk_steps_frame.master.winfo_children()[self.walk_steps_frame.master.winfo_children().index(self.walk_steps_frame)-1])
-        else:
-            self.walk_steps_frame.pack_forget()
-
-    # ====================== BEAT ALIGNMENT SETTINGS ======================
-    def _settings_path(self) -> Path:
-        return get_app_root() / "server" / USER_SETTINGS_FILE
-
-    def _load_user_settings(self) -> dict:
-        try:
-            return json.loads(self._settings_path().read_text(encoding="utf-8"))
-        except Exception:
-            return {}
-
-    def _get_latency_ms(self):
-        """The sound delay typed in the sidebar, or None if it is not a sensible number."""
-        try:
-            value = float(self.latency_ms_var.get().strip())
-        except ValueError:
-            return None
-        return value if 0 <= value <= 1000 else None
-
-    def _get_start_steps(self):
-        """Steps before the music starts (0 = right away), or None if it is not a sensible number."""
-        try:
-            value = int(self.start_steps_var.get().strip())
-        except ValueError:
-            return None
-        return value if 0 <= value <= 50 else None
-
-    def _save_user_settings(self, *_):
-        self.user_settings["phase_align"] = self.phase_align_var.get()
-        self.user_settings["predicted_tempo"] = self.predicted_tempo_var.get()
-        steps = self._get_start_steps()
-        if steps is None:
-            self.start_steps_var.set(str(self.user_settings.get("start_steps", DEFAULT_START_STEPS)))
-        else:
-            self.user_settings["start_steps"] = steps
-        latency = self._get_latency_ms()
-        if latency is None:
-            self.latency_ms_var.set(f"{self.user_settings.get('latency_ms', DEFAULT_LATENCY_MS):g}")
-        else:
-            self.user_settings["latency_ms"] = latency
-        try:
-            self._settings_path().write_text(json.dumps(self.user_settings, indent=2), encoding="utf-8")
-        except Exception as e:
-            self.log(f"Could not save settings: {e}")
-        self.latency_status_var.set(self._latency_status_text())
-
-    def _latency_status_text(self) -> str:
-        latency = self.user_settings.get("latency_ms")
-        measured = self.user_settings.get("latency_measured_ms")
-        if latency is None or (measured is None and latency == DEFAULT_LATENCY_MS):
-            return f"Not measured yet: the default {DEFAULT_LATENCY_MS} ms is used"
-        if measured is not None and abs(latency - measured) < 0.5:
-            return f"Measured on {self.user_settings.get('latency_measured_at', '?')}"
-        return "Set by hand (not measured)"
-
-    def show_alignment_help(self):
-        messagebox.showinfo("Beat alignment", (
-            "With the IMU firmware, the music can put each beat on the moment the foot hits the ground.\n\n"
-            "Auto: on in Dynamic and Hybrid mode, off in Manual and Random.\n"
-            "On / Off: force it, e.g. to record a session without alignment for comparison.\n\n"
-            "When it is on, the music waits for the first steps and starts on a step, pauses when you\n"
-            "stand still, and changes tempo by at most 5% per beat.\n\n"
-            "Steps before music: the music starts after this many steps AND once every IMU is\n"
-            "calibrated (the top-right message shows the progress). If an IMU is still not calibrated\n"
-            "after 20 steps, the music starts anyway without it. 0 = start right away.\n\n"
-            "Sound delay: the time from sending a MIDI note to hearing it. Measure it once with\n"
-            "'Measure sound delay' (microphone next to the speaker); it is used for every session.\n\n"
-            "Tempo from prediction (Dynamic and Hybrid): On = the tempo also moves during the step,\n"
-            "from the predicted foot strike read at 40, 50, 65 and 80% of the step (Kalman filter).\n"
-            "Off = the tempo follows the average of the last steps, as before.\n\n"
-            "With the old firmware (no IMUs) alignment is always off."))
-
-    def measure_latency(self):
-        """Runs utils/analysis/measure_latency.py and stores the result as the sound delay."""
-        if self.is_running:
-            messagebox.showinfo("Measure sound delay", "Stop the session first.")
-            return
-        if not messagebox.askokcancel("Measure sound delay", (
-                "This plays 40 short clicks through the MIDI output and records them with the microphone.\n\n"
-                "Put the microphone right next to the speaker, turn the volume up and keep the room quiet.\n"
-                "It takes about 30 seconds.")):
-            return
-        python_exe = get_python_executable()
-        script = Path(__file__).resolve().parent / "utils" / "analysis" / "measure_latency.py"
-        if not python_exe or not script.exists():
-            messagebox.showerror("Measure sound delay", f"Cannot run {script.name}.")
-            return
-        self.btn_measure_latency.configure(state="disabled", text="🎤  Measuring... keep quiet")
-        self.log("Measuring the sound delay...")
-        started = time.time()
-
-        def _worker():
-            try:
-                proc = subprocess.run([python_exe, str(script)], cwd=str(script.parents[2]),
-                                      capture_output=True, text=True, timeout=180)
-                lines = (proc.stdout + proc.stderr).strip().splitlines()
-            except Exception as e:
-                lines = [f"Measurement failed: {e}"]
-            result = self._newest_latency_result(started)
-            self.root.after(0, lambda: self._finish_latency(result, lines))
-
-        threading.Thread(target=_worker, daemon=True).start()
-
-    def _newest_latency_result(self, since: float):
-        folder = get_app_root() / "server" / "latency_logs"  # utils.paths.get_latency_logs_dir()
-        if not folder.exists():
-            return None
-        for path in sorted(folder.glob("*/latency.json"), reverse=True):
-            if path.stat().st_mtime >= since - 1:
-                try:
-                    result = json.loads(path.read_text(encoding="utf-8"))
-                    result["folder"] = str(path.parent)
-                    return result
-                except Exception:
-                    return None
-        return None
-
-    def _finish_latency(self, result, lines):
-        self.btn_measure_latency.configure(state="normal", text="🎤  Measure sound delay")
-        if result and "median_ms" in result and result.get("found", 0) >= 5:
-            ms = round(result["median_ms"])
-            self.latency_ms_var.set(str(ms))
-            self.user_settings["latency_measured_ms"] = ms
-            self.user_settings["latency_measured_at"] = datetime.now().strftime("%Y-%m-%d %H:%M")
-            self._save_user_settings()
-            self.log(f"Sound delay measured: {ms} ms")
-            messagebox.showinfo("Sound delay", (
-                f"Measured: {ms} ms (middle half {result['p25_ms']:.0f}-{result['p75_ms']:.0f} ms, "
-                f"{result['found']} of {result['clicks']} clicks heard).\n\n"
-                f"It is now used for every session.\n\nGraph: {Path(result['folder']) / 'latency.png'}"))
-        else:
-            self.log("Sound delay measurement failed")
-            detail = "\n".join(lines[-6:]) or "No output."
-            messagebox.showwarning("Sound delay", (
-                "Not enough clicks were heard to measure the delay.\n"
-                "Turn the volume up, put the microphone closer, or check the default microphone.\n\n" + detail))
-
     # ====================== POST-SESSION REPORT ======================
     def _start_session_report(self, session_dir):
         """Session report (utils/analysis/session_report.py) for sessions with IMU data, in the background."""
@@ -1472,15 +1241,6 @@ class GuiApp:
         # Get selected prediction model path
         model_path = self.get_selected_model_path()
         
-        # Get startup mode parameters
-        startup_mode = self.startup_mode_var.get()
-        walk_steps = None
-        if startup_mode == "walk_first":
-            try:
-                walk_steps = int(self.walk_steps_var.get())
-            except:
-                walk_steps = 10  # Default
-        
         # Create and start the Subprocess Manager
         self.session_thread = SubprocessManager(
             str(p),
@@ -1508,12 +1268,7 @@ class GuiApp:
             hybrid_unlock_threshold=self.hybrid_unlock_thres_var.get(),
             gui_sync_callback=self.on_gui_sync,
             model_path=model_path,
-            startup_mode=startup_mode,
-            walk_steps=walk_steps,
-            phase_align=PHASE_ALIGN_CHOICES.get(self.phase_align_var.get(), "auto"),
-            tempo_at_pct=PREDICTED_TEMPO_CHOICES.get(self.predicted_tempo_var.get()),
-            latency_ms=self._get_latency_ms(),
-            start_steps=self._get_start_steps(),
+            tempo_at_pct=TEMPO_AT_PCT,
             calibration_walk=getattr(self, "_calibration_walk", False),
             score_callback=self.enqueue_score,
         )
@@ -1522,9 +1277,7 @@ class GuiApp:
         self.is_running = True
         self.btn_start.configure(state="disabled"); self.btn_stop.configure(state="normal")
         self._set_led(self.led_run, True, self.P["warning"])
-        self.log(f"Session running on {port} (beat alignment {self.phase_align_var.get()}, "
-                 f"tempo from prediction {self.predicted_tempo_var.get()}, "
-                 f"sound delay {self._get_latency_ms() or DEFAULT_LATENCY_MS:g} ms)")
+        self.log(f"Session running on {port}")
 
     def refresh_ports(self):
         """Populate the combobox with detected serial ports."""

@@ -2,7 +2,7 @@
 Session files for the IMU pipeline (Integration Plan §14), next to session_data.csv.
 
 Files stay open and rows are buffered, written every 0.1 s and at the end, because IMU data
-arrives 100 times per second. The 0.1 s keeps utils/analysis/live_view.py close to real time.
+arrives 100 times per second. 
 """
 import csv
 import json
@@ -12,16 +12,14 @@ from pathlib import Path
 COLUMNS = {
     "imu_data": ["sender_t_us", "pc_t", "seq", "valid_l", "valid_r",
                  "l_ax", "l_ay", "l_az", "l_gx", "l_gy", "l_gz",
-                 "r_ax", "r_ay", "r_az", "r_gx", "r_gy", "r_gz"],
+                 "r_ax", "r_ay", "r_az", "r_gx", "r_gy", "r_gz",
+                 "fsr_l", "fsr_r"],  # protocol 3: the filtered FSR values at each IMU sample (empty before)
     "strikes": ["sender_t_us", "pc_t", "seq", "foot", "interval_ms", "fsr_value", "instant_bpm", "avg_bpm",
                 "strike_number", "contact_pc_t"],
     "gait_events": ["sender_s", "pc_t", "foot", "event", "value_dps"],
     "predictions": ["pc_t_made", "sender_s_made", "foot", "strike_number", "predicted_sender_s",
                     "predicted_contact_pc_t", "sigma_ms", "method", "b0_sender_s", "b1_sender_s", "b2_sender_s"],
-    "beats": ["beat_index", "pc_t", "tempo_bpm_applied", "tempo_bpm_base", "delta", "alignment_enabled"],
-    "phase_errors": ["strike_number", "foot", "contact_pc_t", "beat_index", "beat_pc_t", "error_ms", "bias_ms"],
-    # Music started on the step / paused while standing (phase alignment on)
-    "transport": ["pc_t", "event", "beat_index", "bpm", "beat_pc_t"],
+    "beats": ["beat_index", "pc_t", "tempo_bpm_applied", "tempo_bpm_base"],
     # This step's tempo from the strike prediction, read before the foot lands (--tempo-at-pct)
     "predicted_tempo": ["pc_t", "strike_count", "last_strike_pc_t", "predicted_strike_pc_t", "bpm"],
 }

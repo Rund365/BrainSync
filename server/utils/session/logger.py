@@ -23,6 +23,7 @@ class Logger:
         stride: int | None = None,
         run_type: str | None = None,
         logs_dir: Path | None = None,
+        calibration: bool = False,  # a calibration walk: kept apart, in <name>/calibration_runs/
     ):
         # Don't start timer yet - wait for first data point (when music actually starts)
         self.start_time = None
@@ -40,6 +41,8 @@ class Logger:
             # logs/Default/session_TIMESTAMP
             self.parent_dir = logs_root / "Default"
             self.path = self.parent_dir / f"session_{self.timestamp}"
+        if calibration:  # logs/NAME/calibration_runs/session_TIMESTAMP
+            self.path = self.parent_dir / "calibration_runs" / f"session_{self.timestamp}"
 
         #setting the path to the logs directory
         self.path.mkdir(parents=True, exist_ok=True)

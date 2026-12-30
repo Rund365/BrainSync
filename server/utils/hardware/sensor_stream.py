@@ -42,6 +42,8 @@ class ImuMsg:
     left: np.ndarray  # raw LSB: ax, ay, az, gx, gy, gz
     right: np.ndarray
     sender_s: float = 0.0
+    fsr_left: int | None = None  # protocol 3: the filtered FSR values at this sample (None from protocol 2)
+    fsr_right: int | None = None
 
 
 @dataclass
@@ -75,11 +77,14 @@ def parse_line(line: str):
     parts = line.strip().split(",")
     kind = parts[0]
     if kind == "IMU":
-        if len(parts) != 16:
+        if len(parts) not in (16, 18):  # 16: protocol 2; 18: protocol 3 adds the two FSR values
             raise ValueError(f"IMU line has {len(parts)} fields")
         valid = int(parts[3])
-        values = np.array(parts[4:], dtype=np.int32)
-        return ImuMsg(int(parts[1]), int(parts[2]), bool(valid & 1), bool(valid & 2), values[:6], values[6:])
+        values = np.array(parts[4:16], dtype=np.int32)
+        msg = ImuMsg(int(parts[1]), int(parts[2]), bool(valid & 1), bool(valid & 2), values[:6], values[6:])
+        if len(parts) == 18:
+            msg.fsr_left, msg.fsr_right = int(parts[16]), int(parts[17])
+        return msg
     if kind == "STEP":
         if len(parts) != 8:
             raise ValueError(f"STEP line has {len(parts)} fields")

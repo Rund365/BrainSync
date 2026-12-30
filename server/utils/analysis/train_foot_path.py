@@ -10,7 +10,7 @@ and uses those instead.
 Usage (from server/):
     python utils/analysis/train_foot_path.py logs/Diar/session_2026-12-06_14-30-51 logs/Diar/session_2026-12-06_16-16-08 \
         logs/Diar/session_2026-12-06_17-27-56 logs/Diar/session_2026-12-06_17-48-18 logs/Diar/session_2026-12-06_18-01-30 \
-        --calibration-for session_2026-12-06_17-27-56=logs/Diar/session_2026-12-06_17-26-39/imu_calibration.json
+        --calibration-for session_2026-12-06_17-27-56=logs/Diar/calibration_runs/session_2026-12-06_17-26-39/imu_calibration.json
 """
 import argparse
 import sys

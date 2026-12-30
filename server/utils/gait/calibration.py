@@ -112,7 +112,7 @@ class FootCalibration:
         self.up = None if up is None else _unit(np.asarray(up, float))  # "up" while the foot is flat
         self.up_now = None if up is None else self.up.copy()  # "up" in the sensor frame now, carried by the gyro
         self.g_level = G  # |acceleration| this sensor reads at rest (m/s²)
-        self.still_samples = 0  # samples before the bias is known (names kept for phase_controller)
+        self.still_samples = 0  # samples before the bias is known
         self.swing_samples = 0  # samples after it is known
         self.rejected_windows = 0  # 0.5 s windows thrown away because the foot was moving
         self.standing_acc = None  # accelerometer mean over the accepted still window = gravity while standing

@@ -9,8 +9,8 @@ With learn_from="FSR" (the default, LEARN_FROM) the FSR strike teaches the predi
 strike was: it is known at once (the IMU heel strike only at foot-flat, ~110 ms after the landing)
 and sits on the strike the music follows. A foot whose FSR has been silent for FSR_SILENT_S is taught
 by its IMU heel strike again. The prediction itself (when the next strike will come) is the IMU's.
-on_step() also pairs each FSR step with its IMU landing for the phase alignment (number and contact
-time) and measures how late the FSR fires, for analysis.
+on_step() also pairs each FSR step with its IMU landing (number and contact time) and measures how
+late the FSR fires, for analysis.
 """
 from collections import deque
 from dataclasses import dataclass

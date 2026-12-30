@@ -139,8 +139,8 @@ class PredictedTempo:
             self._pending = 60.0 / x
 
     def update(self, now_pc: float, tracker, next_strike) -> float | None:
-        """Call on every engine loop after the strike prediction was refreshed (PhaseAligner.update).
-        next_strike: tracker.next_strike(now_pc), i.e. PhaseAligner.last_strike. Returns a new
+        """Call on every engine loop after the strike prediction was refreshed (BPM_estimation.update_bpm).
+        next_strike: tracker.next_strike(now_pc), i.e. BPM_estimation.last_strike. Returns a new
         tempo (from a reading or an IMU step), else None."""
         pending, self._pending = self._pending, None
         predictor, clock = tracker.predictor, tracker.stream.clock

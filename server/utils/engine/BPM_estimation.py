@@ -1,4 +1,3 @@
-import math
 import time
 import threading
 from ..hardware.midi_player import MidiBeatSync
@@ -83,18 +82,14 @@ class BPM_estimation:
         self.smoothing_alpha_down = 0.05
         self.target_bpm = player.walkingBPM
 
-        # ------------ Tempo = base (from the mode) x (1 + phase nudge) ------------
-        # The mode smooths base_bpm, never the tempo read back from the player, so a
-        # phase nudge is not mistaken for a tempo error and undone.
+        # ------------ Tempo = base (from the mode) ------------
         self.base_bpm = player.walkingBPM
-        self.phase_aligner = None  # PhaseAligner, set by main when the IMU pipeline runs
-        self.phase_delta = 0.0
+        self.tracker = None  # StrikeTracker, set by main when the IMU pipeline runs
+        self.last_strike = None  # its next-strike prediction, refreshed every loop
+        self.beat_log = None  # BeatLog (beats.csv), set by main
         self.predicted_tempo = None  # PredictedTempo (engine/predicted_tempo.py), set by main with --tempo-at-pct
         self.tempo_score = TempoScore()  # the music against the walker's real pace (FSR), per step
         self._sent_bpm = player.walkingBPM
-        # Smooth tempo (phase alignment on): (beat index, previous beat's tempo, start time, base at start)
-        self._beat_ref = (None, player.walkingBPM, 0.0, player.walkingBPM)
-        self._ramped_base = None
         # The modes slow down once the next step is later than one step period x this
         self.decay_grace = 1.0
 
@@ -236,34 +231,14 @@ class BPM_estimation:
         return None
 
 
-    def _beat_refs(self) -> tuple[float, float]:
-        """(tempo of the previous beat as it was heard, ramped base tempo when this beat began)."""
-        now = time.perf_counter()
-        position = self.player.get_beat_now()
-        beat = math.floor(position)
-        index, ref, started, ref_base = self._beat_ref
-        if beat != index:
-            boundary = now - (position - beat) * 60.0 / self.player.walkingBPM
-            if index is not None and beat == index + 1 and boundary > started:
-                ref = 60.0 / (boundary - started)
-            else:
-                ref = self.player.walkingBPM
-            ref_base = self._ramped_base or self.base_bpm
-            self._beat_ref = (beat, ref, boundary, ref_base)
-        return ref, ref_base
-
-    def _apply_smooth(self, max_change: float) -> float:
-        """Tempo with beat-to-beat changes limited to max_change. The base tempo ramps at the
-        same rate and the controller is told the nudge actually applied, so it plans with the
-        tempo that really plays instead of fighting the limit."""
-        ref, ref_base = self._beat_refs()
-        self._ramped_base = max(ref_base * (1.0 - max_change), min(ref_base * (1.0 + max_change), self.base_bpm))
-        delta = self.phase_aligner.update(self._ramped_base)
-        bpm = self._ramped_base * (1.0 + delta)
-        bpm = max(ref * (1.0 - max_change), min(ref * (1.0 + max_change), bpm))
-        self.phase_aligner.ctrl.delta = bpm / self._ramped_base - 1.0
-        self.phase_delta = self.phase_aligner.ctrl.delta
-        return bpm
+    def start_music(self, bpm: float):
+        """Start the music at this tempo (the walker's pace after the first steps): it is the base now."""
+        self.player.set_BPM(bpm)
+        self.base_bpm = self._sent_bpm = bpm
+        mode = self._get_active_mode()
+        if hasattr(mode, "last_step_bpm"):
+            mode.last_step_bpm = bpm
+        self.player.start()
 
     # ----------- Main Loop -----------
     def update_bpm(self):
@@ -277,34 +252,17 @@ class BPM_estimation:
             # Set directly elsewhere (startup, manual button): take it as the new base
             self.base_bpm = current_bpm
 
-        aligner = self.phase_aligner
         mode = self._get_active_mode()
-        if aligner and aligner.enabled:
-            s = aligner.settings
-            standing_safe = s.hold_when_standing or s.pause_when_standing
-            self.decay_grace = math.inf if standing_safe else s.decay_grace
-            started = aligner.update_transport()
-            if started:
-                # The music (re)started on the step at the measured pace: that is the base now
-                self.base_bpm = self._sent_bpm = started
-                self._ramped_base = started
-                self._beat_ref = (None, started, 0.0, started)
-                if hasattr(mode, "last_step_bpm"):
-                    mode.last_step_bpm = started
-        else:
-            self.decay_grace = 1.0
 
         # Determine Target & Next BPM from Active Mode
         target, self.base_bpm = mode.handle_step(now_ts, self.base_bpm, dt)
-        max_change = aligner.ctrl.max_change() if aligner and aligner.enabled else None
-        if max_change is not None:
-            bpm = self._apply_smooth(max_change)
-        else:
-            self._ramped_base = None
-            self.phase_delta = self.phase_aligner.update(self.base_bpm) if self.phase_aligner else 0.0
-            bpm = self.base_bpm * (1.0 + self.phase_delta)
-        if self.predicted_tempo is not None and aligner is not None:  # after the prediction was refreshed
-            predicted = self.predicted_tempo.update(time.perf_counter(), aligner.tracker, aligner.last_strike)
+        if self.tracker is not None:
+            if self.beat_log is not None:
+                self.beat_log.update(self.base_bpm)
+            self.last_strike = self.tracker.next_strike(time.perf_counter())
+        bpm = self.base_bpm
+        if self.predicted_tempo is not None and self.tracker is not None:  # after the prediction was refreshed
+            predicted = self.predicted_tempo.update(time.perf_counter(), self.tracker, self.last_strike)
             if predicted is not None and hasattr(mode, "last_step_bpm"):
                 mode.last_step_bpm = predicted  # this step's tempo, before the foot lands (--tempo-at-pct)
 
@@ -316,6 +274,7 @@ class BPM_estimation:
         # Logging
         if now_ts - self.last_gui_log_time > 0.1:
             try:
-                self.logger.log_data(now_ts, current_bpm, self.target_bpm, step_event=False)
+                song = current_bpm if getattr(self.player, "playing", True) else 0  # 0 = waiting for the first steps
+                self.logger.log_data(now_ts, song, self.target_bpm, step_event=False)
             except: pass
             self.last_gui_log_time = now_ts

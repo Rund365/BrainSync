@@ -17,7 +17,6 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # server/
 
-from utils.engine.phase_controller import PhaseController, PhaseSettings
 from utils.hardware.comms import handle_step
 from utils.hardware.sensor_stream import (ClockMapper, ImuMsg, LiftMsg, OtherMsg, StatusMsg, StepMsg, TimeUnwrapper,
                                           T_US_WRAP, parse_line)
@@ -204,161 +203,38 @@ class PredictorTests(unittest.TestCase):
         self.assertAlmostEqual(pred.sender_s, pred.estimates["B2"][0], places=6)  # the lagging B0 is left out
 
 
-class PhaseControllerTests(unittest.TestCase):
-    def test_late_beat_speeds_up_within_limits(self):
-        ctrl = PhaseController(PhaseSettings(latency_s=0.0, delta_rate_per_s=100.0, reset_s=None))
-        strike = SimpleNamespace(pc_t=10.4, sigma_s=0.01, number=5)
-        # 120 BPM, at beat 0.0 now: beat 1 at base tempo is at 10.5, the strike is at 10.4 -> speed up
-        delta = ctrl.update(10.0, 120.0, 0.0, strike)
-        delta = ctrl.update(10.001, 120.0, 0.002, strike)
-        self.assertGreater(delta, 0)
-        self.assertLessEqual(delta, ctrl.s.delta_max)
-
-    def test_large_error_resets_the_phase_on_the_coming_beat(self):
-        # Beat 1 at base tempo is 150 ms after the strike: the beat is squeezed at once, beyond δ_max
-        ctrl = PhaseController(PhaseSettings(latency_s=0.0))
-        strike = SimpleNamespace(pc_t=10.35, sigma_s=0.01, number=5)
-        delta = ctrl.update(10.0, 120.0, 0.0, strike)
-        self.assertGreater(delta, ctrl.s.delta_max)
-        self.assertAlmostEqual(10.0 + 60.0 / (120.0 * (1 + delta)), strike.pc_t, places=6)  # beat 1 on the strike
-        # Next strike on time: back within δ_max right away, not at the rate limit
-        delta = ctrl.update(10.35, 120.0, 1.05, SimpleNamespace(pc_t=10.8, sigma_s=0.01, number=6))
-        self.assertLessEqual(abs(delta), ctrl.s.delta_max)
-
-    def test_uncertain_prediction_fades_to_zero(self):
-        ctrl = PhaseController(PhaseSettings(delta_rate_per_s=1.0))
-        ctrl.delta = 0.05
-        ctrl._last_t = 0.0
-        self.assertAlmostEqual(ctrl.update(0.02, 120.0, 0.0, None), 0.03)
-
-    def test_consecutive_strikes_pair_with_consecutive_beats(self):
-        ctrl = PhaseController(PhaseSettings(latency_s=0.0))
-        ctrl.update(0.0, 120.0, 0.0, SimpleNamespace(pc_t=0.5, sigma_s=0.01, number=0))
-        ctrl.update(0.3, 120.0, 0.6, SimpleNamespace(pc_t=1.0, sigma_s=0.01, number=1))
-        self.assertEqual(ctrl.pairs, {0: 1, 1: 2})
-
-    def test_bias_learns_from_errors_with_antiwindup(self):
-        ctrl = PhaseController(PhaseSettings(ki=0.5))
-        ctrl.on_result(0.040)
-        self.assertAlmostEqual(ctrl.bias_s, 0.020)
-        ctrl.delta = ctrl.s.delta_max  # at the limit: no further growth
-        ctrl.on_result(0.040)
-        self.assertAlmostEqual(ctrl.bias_s, 0.020)
-
-    def test_standing_holds_the_tempo_on_the_imu_path_only(self):
+class MusicStartTests(unittest.TestCase):
+    def test_the_decay_slows_the_tempo_when_the_steps_stop(self):
         from utils.Modes.dynamic_mode import DynamicMode
-        for grace, expected in ((float("inf"), 110.0), (1.0, 60.0 / 5.0)):
-            context = SimpleNamespace(player=SimpleNamespace(walkingBPM=110.0), logger=None, decay_grace=grace)
-            mode = DynamicMode(context)
-            mode.on_step(110.0, 100.0)
-            target, _ = mode.handle_step(105.0, 110.0, 0.1)  # 5 s without a step
-            self.assertAlmostEqual(target, expected)
+        context = SimpleNamespace(player=SimpleNamespace(walkingBPM=110.0), logger=None, decay_grace=1.0)
+        mode = DynamicMode(context)
+        mode.on_step(110.0, 100.0)
+        target, _ = mode.handle_step(105.0, 110.0, 0.1)  # 5 s without a step
+        self.assertAlmostEqual(target, 60.0 / 5.0)
 
-    def test_tempo_changes_gradually_from_beat_to_beat(self):
-        from utils.simulation import fast_loop
-        r = fast_loop.run("100:8,0:3,125:14", 1, True, settings=PhaseSettings(max_change_per_beat=0.05),
-                          use_model=False)
-        gaps = np.diff(r.beat_t)
-        tempo = 60.0 / gaps
-        playing = (gaps[1:] < 1.5) & (gaps[:-1] < 1.5)  # not across the pause while standing
-        self.assertLess(np.max((np.abs(np.diff(tempo)) / tempo[:-1])[playing]), 0.0501)
-        back_on_step = r.asynchrony_ms[(r.strike_t > 18.0) & (r.strike_t < 24.0)]  # 7-13 s after the restart
-        self.assertLess(np.median(np.abs(back_on_step)), 30)
+    def test_music_starts_after_the_steps_at_the_pace_of_the_last_four(self):
+        from main import MusicStart, PACE_STEPS
+        started, messages = [], []
+        player = SimpleNamespace(playing=False)
+        engine = SimpleNamespace(player=player,
+                                 start_music=lambda bpm: (started.append(bpm), setattr(player, "playing", True)))
+        start = MusicStart(engine, SimpleNamespace(log=lambda *a: None), messages.append, steps=10)
+        pace = [0.0, 90, 92, 30, 100, 100, 100, 100, 100, 100, 100, 104, 108, 112, 116, 120]  # 30: a stop
+        for k, bpm in enumerate(pace):
+            start.on_step(bpm)
+            if started:
+                break
+        self.assertEqual(k, 3 + 9)  # 10 steps counted from the stop (the step at 30 BPM is step 1)
+        self.assertAlmostEqual(started[0], sum(pace[k - PACE_STEPS + 1:k + 1]) / PACE_STEPS)
+        start.on_step(200.0)  # playing: nothing changes
+        self.assertEqual(len(started), 1)
 
-    def test_music_starts_on_the_step_once_the_pace_is_known(self):
-        from utils.simulation import fast_loop
-        r = fast_loop.run("110:15", 1, True, use_model=False)
-        s = PhaseSettings()
-        self.assertFalse(r.with_music[:s.start_steps].any())  # waits for the pace
-        first = np.abs(r.asynchrony_ms[r.with_music][:6])
-        self.assertLess(np.median(first), 50)  # in step from the first beats, nothing to catch up
-        old = fast_loop.run("110:15", 1, False, use_model=False)
-        self.assertTrue(old.with_music.all())  # today's system: music right away
-
-    def _walk_in(self, calibrated_after: dict, steps: int):
-        """Feeds `steps` strikes 0.5 s apart to a PhaseAligner whose IMUs calibrate after the given
-        number of steps (None = never, missing = no IMU data). Returns (start step or None, messages)."""
-        from utils.engine.phase_controller import PhaseAligner
-        import utils.engine.phase_controller as pc
-        messages, played = [], []
-        player = SimpleNamespace(playing=False, walkingBPM=100.0, beat_times={})
-        player.play_at = lambda send, bpm: (played.append(send), setattr(player, "playing", True), 0)[2]
-        calibs = {}
-        for foot, after in calibrated_after.items():
-            calibs[foot] = SimpleNamespace(after=after, ready=False, still_samples=0, swing_samples=0)
-        tracker = SimpleNamespace(
-            feet={foot: SimpleNamespace(calib=c) for foot, c in calibs.items()},
-            predictor=SimpleNamespace(strike_count=0, cadence_bpm=lambda *a: 120.0),
-            next_strike=lambda now: None)
-        aligner = PhaseAligner(player, tracker, PhaseSettings(), enabled=True, notify=messages.append)
-        saved = pc.time
-        try:
-            for step in range(1, steps + 1):
-                t = 100.0 + 0.5 * step
-                pc.time = SimpleNamespace(perf_counter=lambda t=t: t)
-                for c in calibs.values():
-                    c.swing_samples += 25  # the IMU sends data
-                    c.ready = c.after is not None and step >= c.after
-                tracker.predictor.strike_count = step
-                aligner.on_strike(step, 1, t)
-                aligner.update_transport()
-                if played:
-                    return step, messages
-        finally:
-            pc.time = saved
-        return None, messages
-
-    def test_first_start_waits_for_steps_and_imu_calibration(self):
-        s = PhaseSettings()
-        start, messages = self._walk_in({1: 5, 2: 7}, 30)
-        self.assertEqual(start, s.start_steps)  # both calibrated before step 10: starts at 10
-        self.assertIn("both IMUs calibrated", messages[-1])
-        start, messages = self._walk_in({1: 5, 2: 14}, 30)
-        self.assertEqual(start, 14)  # waits for the left IMU
-        self.assertTrue(any("waiting for the IMU calibration" in m for m in messages))
-
-    def test_first_start_falls_back_when_an_imu_never_calibrates(self):
-        s = PhaseSettings()
-        start, messages = self._walk_in({1: 5, 2: None}, 30)
-        self.assertEqual(start, s.start_fallback_steps)
-        self.assertTrue(any("left IMU is not calibrated" in m for m in messages))
-
-    def test_first_start_without_imu_data_does_not_wait_for_calibration(self):
-        s = PhaseSettings()
-        start, messages = self._walk_in({}, 30)
-        self.assertEqual(start, s.start_steps)
-        self.assertIn("no IMU data", messages[-1])
-
-    def test_music_pauses_while_standing_and_restarts_on_the_step(self):
-        from utils.simulation import fast_loop
-        # learning from the heel strike: the simulated FSR fires 20-40 ms after the simulated contact the
-        # beats are measured against (in the recordings the FSR is the reference and falls on the heel strike)
-        r = fast_loop.run("105:10,0:4,115:12", 1, True, use_model=False, learn_from="HS")
-        standing = (r.beat_t > 11.5) & (r.beat_t < 14.0)
-        self.assertFalse(standing.any())  # no beats while standing
-        after = r.asynchrony_ms[r.with_music & (r.strike_t > 14.0)]
-        self.assertGreater(len(after), 10)
-        self.assertLess(np.median(np.abs(after[:6])), 50)
-
-    def test_step_lost_on_the_link_does_not_pause_the_music(self):
-        from utils.engine.phase_controller import PhaseAligner
-        clock = SimpleNamespace(t=0.0)
-        player = SimpleNamespace(playing=True, walkingBPM=120.0, paused=0)
-        player.pause = lambda: setattr(player, "paused", player.paused + 1)
-        aligner = PhaseAligner(player, SimpleNamespace(), PhaseSettings(), enabled=True)
-        aligner.on_strike(0, 1, 10.0)
-        import utils.engine.phase_controller as pc
-        saved = pc.time
-        pc.time = SimpleNamespace(perf_counter=lambda: 11.2)  # 2.4 step periods without a step
-        try:
-            aligner.last_strike = SimpleNamespace(pc_t=11.4, sigma_s=0.02, number=2)  # the other foot swings
-            aligner.update_transport()
-            self.assertEqual(player.paused, 0)
-            aligner.last_strike = None  # nothing swinging: standing
-            aligner.update_transport()
-            self.assertEqual(player.paused, 1)
-        finally:
-            pc.time = saved
+    def test_steps_zero_starts_nothing(self):
+        from main import MusicStart
+        engine = SimpleNamespace(player=SimpleNamespace(playing=False), start_music=lambda bpm: self.fail())
+        start = MusicStart(engine, None, lambda m: None, steps=0)
+        for bpm in (0.0, 100.0, 100.0, 100.0, 100.0, 100.0):
+            start.on_step(bpm)
 
 
 class HardwareReadinessTests(unittest.TestCase):
@@ -530,23 +406,6 @@ class HardwareReadinessTests(unittest.TestCase):
         self.assertEqual([x for x in logged if isinstance(x, tuple)], [("window", 5), ("stride", 2)])  # 9 > window
         self.assertIn("RECEIVER: ACK,CAL_WEIGHT,1000", logged)
 
-    def test_command_line_overrides_phase_settings(self):
-        from main import phase_settings
-        args = SimpleNamespace(latency_ms=45.0, phase_kp=0.2, phase_deadband_ms=None, phase_max_nudge=5.0)
-        s = phase_settings(args)
-        self.assertEqual((s.latency_s, s.kp, s.delta_max), (0.045, 0.2, 0.05))
-        self.assertEqual(s.deadband_s, PhaseSettings().deadband_s)
-        s = phase_settings(SimpleNamespace(latency_ms=30.0, phase_reset_ms=0.0, standing="slow"))
-        self.assertEqual((s.reset_s, s.hold_when_standing, s.pause_when_standing), (None, False, False))
-        s = phase_settings(SimpleNamespace(latency_ms=30.0, standing="hold", start_steps=0))
-        self.assertEqual((s.hold_when_standing, s.pause_when_standing, s.start_on_step), (True, False, False))
-        s = phase_settings(SimpleNamespace(latency_ms=30.0, start_steps=7))
-        self.assertEqual((s.start_on_step, s.start_steps, s.pause_when_standing), (True, 7, True))
-        s = phase_settings(SimpleNamespace(latency_ms=30.0, max_tempo_change=8.0))
-        self.assertAlmostEqual(s.max_change_per_beat, 0.08)
-        s = phase_settings(SimpleNamespace(latency_ms=30.0, max_tempo_change=0.0))
-        self.assertIsNone(s.max_change_per_beat)
-
     def test_health_warns_once_when_an_imu_goes_silent_and_when_it_is_back(self):
         from utils.engine.sensor_health import SensorHealth
         messages = []
@@ -678,8 +537,8 @@ class PredictedTempoTests(unittest.TestCase):
         mode = engine._get_active_mode()
         now = time.perf_counter()
         tracker = _tempo_tracker(last_strike=now - 0.45)  # 80% of the expected 0.51 s has passed
-        engine.phase_aligner = SimpleNamespace(enabled=False, update=lambda base: 0.0, tracker=tracker,
-                                               last_strike=SimpleNamespace(method="B8", pc_t=now + 0.05, sigma_s=0.02))
+        tracker.next_strike = lambda now_pc: SimpleNamespace(method="B8", pc_t=now + 0.05, sigma_s=0.02)
+        engine.tracker = tracker
         engine.update_bpm()
         self.assertAlmostEqual(mode.last_step_bpm, 100.0)  # option off: the step's BPM stays the target
         engine.predicted_tempo = tempo = PredictedTempo(pct=80)

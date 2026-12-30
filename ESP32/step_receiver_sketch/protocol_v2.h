@@ -1,4 +1,4 @@
-// Protocol 2: ESP-NOW messages (sender -> receiver) and the text lines the receiver prints for the PC.
+// Protocol 3: ESP-NOW messages (sender -> receiver) and the text lines the receiver prints for the PC.
 // Documentation/IMU_Integration_Plan.md §9 and §11. The PC side is server/utils/hardware/sensor_stream.py.
 // Keep identical to the copy in the other sketch folder (a unit test checks this).
 #pragma once
@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdio.h>
 
-#define PROTOCOL_VERSION 2
+#define PROTOCOL_VERSION 3  // 3: each IMU sample also carries both FSR readings (2: IMU only)
 #define FIRMWARE_VERSION 2
 #define IMU_BATCH_N 5        // samples per IMU message (50 ms at 100 Hz)
 #define LEGACY_PACKET_LEN 6  // size of the protocol-1 Packet, to recognize an old sender
@@ -70,6 +70,7 @@ typedef struct __attribute__((packed)) {
   uint8_t valid;  // bit0 left, bit1 right
   ImuRaw left;
   ImuRaw right;
+  uint16_t fsr_left, fsr_right;  // the filtered FSR values the step detector compares with its thresholds
 } ImuSample;
 
 typedef struct __attribute__((packed)) {
@@ -131,10 +132,11 @@ inline int formatStepLine(char *out, size_t cap, const MsgStep &m, uint32_t inte
 }
 
 inline int formatImuLine(char *out, size_t cap, uint16_t seq, const ImuSample &s) {
-  return snprintf(out, cap, "IMU,%u,%lu,%u,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", (unsigned)seq,
+  return snprintf(out, cap, "IMU,%u,%lu,%u,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%u,%u", (unsigned)seq,
                   (unsigned long)s.t_us, (unsigned)s.valid,
                   s.left.ax, s.left.ay, s.left.az, s.left.gx, s.left.gy, s.left.gz,
-                  s.right.ax, s.right.ay, s.right.az, s.right.gx, s.right.gy, s.right.gz);
+                  s.right.ax, s.right.ay, s.right.az, s.right.gx, s.right.gy, s.right.gz,
+                  (unsigned)s.fsr_left, (unsigned)s.fsr_right);
 }
 
 inline int formatLiftLine(char *out, size_t cap, const MsgLift &m) {

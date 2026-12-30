@@ -98,6 +98,8 @@ volatile bool imuStreaming = true;
 // Per-sensor thresholds and baselines
 int thresholdRight = 1200;
 int thresholdLeft = 1200;
+// Latest filtered FSR values, written by loop() and copied into every IMU sample by the IMU task
+volatile uint16_t lastFsrRight = 0, lastFsrLeft = 0;
 int baselineRight = 0;   // Resting state value
 int baselineLeft = 0;    // Resting state value
 
@@ -107,6 +109,37 @@ int pressureBufferRight = 540;  // Will be recalculated in calibration
 int pressureBufferLeft = 540;   // Will be recalculated in calibration
 
 const uint32_t REFRACTORY_MS = 120;
+
+// FSR step detection, per foot:
+//  1. Until the foot has WALK_CAL_STEPS steps since the session start (CAL_WEIGHT,30000), its steps are
+//     counted by change: an envelope follows the sensor's own low and high, so an FSR that is never
+//     fully unloaded in the shoe still gives one strike per step (OURS; tested offline on the 23.12
+//     and 30.12 recordings).
+//  2. Then by the size of the foot's usual swing (stand - air of those steps, then the median of the last
+//     WALK_CAL_STEPS): strike = the lowest value since the lift + STRIKE_FRAC of the swing; lift = this
+//     step's highest value - DROP_FRAC of the swing, or back within RELEASE_FRAC of the last low. The levels
+//     follow the sensor, whose in-air value moves during a walk (30.12: right FSR 0 to 1100 in 8 s, and
+//     levels fixed at the start lost that foot).
+// The Calibrate weight button only starts 1. again.
+// CAL_WEIGHT with this argument = "set the levels from the first steps" (the server sends it at every
+// session start). A margin as large as this is never used, and the receiver forwards any argument
+// above 0 unchanged, so the receiver needs no new firmware.
+const int16_t CAL_WEIGHT_WALK = 30000;
+const uint32_t CAL_STOP_MS = 1500;   // OURS: a longer gap between steps is a stop (as STOP_BPM in server/main.py)
+const int WALK_CAL_STEPS = 5;        // OURS: steps per foot (10 in total, as the server waits for)
+// OURS, chosen offline on 9 recordings of 30.12 (this logic compiled on the PC, fed the logged FSR values,
+// against the IMU heel strikes): right steps missed 19:32 0 of 94 (42 with levels fixed at the start), 18:42 4 of
+// 296 (23); sitting 16:45 (knee movements) 9 extra. Higher STRIKE_FRAC misses the light heel loading when running.
+const float STRIKE_FRAC = 0.35f;
+const float RELEASE_FRAC = 0.15f;
+const float DROP_FRAC = 0.70f;
+int releaseRight = 0, releaseLeft = 0;  // release levels of the calibration steps (printed)
+const float ENV_TAU_S = 3.0f;        // OURS: how fast the low/high follow the signal
+const float ON_FRAC = 0.50f;         // OURS: strike above low + 50 % of the range
+const float OFF_FRAC = 0.35f;        // OURS: release below low + 35 % of the range
+const float MIN_RANGE = 400.0f;      // OURS: a smaller swing = no steps (standing still, or a stuck sensor)
+const uint32_t MIN_STRIDE_MS = 300;  // OURS: the same foot at most once per 300 ms
+
 
 uint32_t lastStepTime = 0;
 uint32_t lastStepSentTime = 0;
@@ -143,6 +176,107 @@ struct Button {
 
 Button buttonUp(UP_BUTTON);
 Button buttonDown(DOWN_BUTTON);
+
+// Adaptive FSR step detection: state and helpers (settings above, next to REFRACTORY_MS).
+// Placed after struct Button: Arduino puts its function prototypes before the first function in the file.
+struct Envelope { float hi, lo; bool ready; };
+// Walking calibration of the levels (see the settings above). The structs stay above the first
+// function: Arduino puts its function prototypes there, and they use these types.
+struct WalkCal {
+  bool fixed = false, seenRelease = false;
+  int n = 0, peak = 0, low = 4095, pendingLow = 4095;
+  float peaks[WALK_CAL_STEPS], lows[WALK_CAL_STEPS];
+};
+WalkCal calRight, calLeft;
+// After the calibration the levels follow the sensor: measured from the last low / high, in parts of
+// the foot's usual swing, because the in-air value moves during a walk (30.12 18:42: 0 to 1100 in 8 s)
+struct SwingTrack { float swing = 0, swings[WALK_CAL_STEPS]; int k = 0, low = 4095, high = 0, lastLow = 0; };
+SwingTrack swRight, swLeft;
+Envelope envRight = {0, 0, false}, envLeft = {0, 0, false};
+uint32_t lastStrikeRight = 0, lastStrikeLeft = 0;
+
+void envelopeUpdate(Envelope &e, int x, float dt) {
+  if (!e.ready) { e.hi = e.lo = x; e.ready = true; return; }
+  float a = dt / ENV_TAU_S;
+  if (a > 1.0f) a = 1.0f;
+  e.hi = (x > e.hi) ? x : e.hi + (x - e.hi) * a;
+  e.lo = (x < e.lo) ? x : e.lo + (x - e.lo) * a;
+}
+bool fsrPressed(const Envelope &e, int x) {   // strike level reached
+  float range = e.hi - e.lo;
+  return range >= MIN_RANGE && x > e.lo + ON_FRAC * range;
+}
+bool fsrReleased(const Envelope &e, int x) {  // foot lifted
+  return x < e.lo + OFF_FRAC * (e.hi - e.lo);
+}
+// After a pause (range under MIN_RANGE: standing still) the foot must clearly lift before its next
+// strike counts, so the weight shift when walking starts is not taken for a step (OURS)
+bool armedRight = false, armedLeft = false;
+void armUpdate(const Envelope &e, int x, bool &armed) {
+  float range = e.hi - e.lo;
+  if (range < MIN_RANGE) armed = false;
+  else if (x < e.lo + OFF_FRAC * range) armed = true;
+}
+
+
+float medianOf(const float *v, int n) {
+  float a[WALK_CAL_STEPS];
+  for (int k = 0; k < n; k++) a[k] = v[k];
+  for (int i = 1; i < n; i++) {
+    float x = a[i]; int j = i - 1;
+    while (j >= 0 && a[j] > x) { a[j + 1] = a[j]; j--; }
+    a[j + 1] = x;
+  }
+  return a[n / 2];
+}
+void swingStart(SwingTrack &s, float stand, float air, int x) {
+  s.swing = stand - air; s.k = 0; s.low = x; s.high = (int)stand; s.lastLow = (int)air;
+  for (int i = 0; i < WALK_CAL_STEPS; i++) s.swings[i] = s.swing;
+}
+bool swingPressed(SwingTrack &s, int x) {   // foot in the air: strike = up from the lowest value since the lift
+  if (x < s.low) s.low = x;
+  return x > s.low + STRIKE_FRAC * s.swing;
+}
+bool swingReleased(SwingTrack &s, int x) {  // foot down: lift = well below this step's high, or back at the last low
+  if (x > s.high) s.high = x;
+  return x < s.high - DROP_FRAC * s.swing || x < s.lastLow + RELEASE_FRAC * s.swing;
+}
+void swingStrike(SwingTrack &s, int x) { s.lastLow = s.low; s.high = x; }
+void swingLift(SwingTrack &s, int x) {      // the usual swing = median of the last steps
+  s.swings[s.k] = s.high - s.lastLow; s.k = (s.k + 1) % WALK_CAL_STEPS;
+  s.swing = max(medianOf(s.swings, WALK_CAL_STEPS), MIN_RANGE);
+  s.low = x;
+}
+
+void walkCalReset(WalkCal &c) {
+  c.fixed = false; c.seenRelease = false; c.n = 0; c.peak = 0; c.low = 4095; c.pendingLow = 4095;
+}
+void walkCalTrack(WalkCal &c, bool down, int x) {  // every loop while the foot is not fixed yet
+  if (down) { if (x > c.peak) c.peak = x; }
+  else if (x < c.low) c.low = x;
+}
+void walkCalStrike(WalkCal &c) { c.pendingLow = c.low; c.peak = 0; }
+// On release: store this step's high and the low before it (the first release of a session has no
+// step before it). Returns true when the levels were just set.
+bool walkCalRelease(WalkCal &c, int &thr, int &rel) {
+  bool done = false;
+  if (c.seenRelease && c.pendingLow < 4095) {
+    c.peaks[c.n] = c.peak; c.lows[c.n] = c.pendingLow; c.n++;
+    if (c.n == WALK_CAL_STEPS) {
+      float stand = medianOf(c.peaks, c.n), air = medianOf(c.lows, c.n);
+      if (stand - air >= MIN_RANGE) {
+        thr = (int)(air + STRIKE_FRAC * (stand - air));
+        rel = (int)(air + RELEASE_FRAC * (stand - air));
+        c.fixed = true; done = true;
+        Serial.printf("FSR levels: stand %.0f air %.0f strike %d release %d\n", stand, air, thr, rel);
+      } else {
+        walkCalReset(c);  // a stuck or weak sensor: keep counting by change and try again
+      }
+    }
+  }
+  c.seenRelease = true; c.low = 4095;
+  return done;
+}
 
 // The callback's first argument changed in ESP32 Arduino core 3
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
@@ -234,9 +368,17 @@ void processControlIfPending() {
   PendingCmd p;
   while (xQueueReceive(cmdQueue, &p, 0) == pdTRUE) {
     if (p.msg.cmd == CMD_CAL_WEIGHT) {
+      if (p.msg.arg == CAL_WEIGHT_WALK) {  // session start: the levels come from the first steps
+        walkCalReset(calRight);
+        walkCalReset(calLeft);
+        sendControlAck(CMD_CAL_WEIGHT, 0);  // 0 = started; the levels follow as ACK,CAL_WEIGHT,<threshold>
+        continue;
+      }
       int margin = (int)p.msg.arg;
       if (margin <= 0) margin = 150;
       int newThresh = calibrateWeight(200, 5, margin);
+      walkCalReset(calRight);  // the step levels come from the next steps, as at a session start
+      walkCalReset(calLeft);
       sendControlAck(CMD_CAL_WEIGHT, (int16_t)newThresh);  // Ack with new threshold value
     } else if (p.msg.cmd == CMD_IMU_STREAM) {
       imuStreaming = p.msg.arg != 0;
@@ -453,6 +595,8 @@ void imuTask(void *) {
     s.t_us = nowUs();
     if (imuRead(imuLeft, s.left)) s.valid |= 1;
     if (imuRead(imuRight, s.right)) s.valid |= 2;
+    s.fsr_left = lastFsrLeft;
+    s.fsr_right = lastFsrRight;
 
     if (++n == IMU_BATCH_N) {
       if (imuStreaming) {
@@ -538,15 +682,43 @@ void loop() {
   static int rState = 0, lState = 0;
   int rightFsr = lowPass(analogRead(RIGHT_PIN), rState);
   int leftFsr  = lowPass(analogRead(LEFT_PIN),  lState);
+  lastFsrRight = (uint16_t)rightFsr;
+  lastFsrLeft = (uint16_t)leftFsr;
 
-  // Flag reset (per-sensor thresholds with percentage-based buffers) = foot lifted:
-  if (rightFlag && rightFsr <= thresholdRight - pressureBufferRight) {
+  static uint32_t lastEnvUs = 0;
+  float envDt = lastEnvUs ? (tUs - lastEnvUs) / 1e6f : 0.0f;
+  lastEnvUs = tUs;
+  envelopeUpdate(envRight, rightFsr, envDt);
+  envelopeUpdate(envLeft, leftFsr, envDt);
+  if (!calRight.fixed) armUpdate(envRight, rightFsr, armedRight);
+  if (!calLeft.fixed) armUpdate(envLeft, leftFsr, armedLeft);
+  if (!calRight.fixed) walkCalTrack(calRight, rightFlag, rightFsr);
+  if (!calLeft.fixed) walkCalTrack(calLeft, leftFlag, leftFsr);
+
+  bool rightUp = rightFlag && (calRight.fixed ? swingReleased(swRight, rightFsr) : fsrReleased(envRight, rightFsr));
+  bool leftUp = leftFlag && (calLeft.fixed ? swingReleased(swLeft, leftFsr) : fsrReleased(envLeft, leftFsr));
+  // Flag reset = foot lifted:
+  bool levelsSet = false;
+  if (rightUp) {
     rightFlag = false;
     sendLift(RIGHT, rightFsr, tUs);
+    if (calRight.fixed) swingLift(swRight, rightFsr);
+    else if (walkCalRelease(calRight, thresholdRight, releaseRight)) {
+      levelsSet = true;
+      swingStart(swRight, medianOf(calRight.peaks, WALK_CAL_STEPS), medianOf(calRight.lows, WALK_CAL_STEPS), rightFsr);
+    }
   }
-  if (leftFlag && leftFsr <= thresholdLeft - pressureBufferLeft) {
+  if (leftUp) {
     leftFlag = false;
     sendLift(LEFT, leftFsr, tUs);
+    if (calLeft.fixed) swingLift(swLeft, leftFsr);
+    else if (walkCalRelease(calLeft, thresholdLeft, releaseLeft)) {
+      levelsSet = true;
+      swingStart(swLeft, medianOf(calLeft.peaks, WALK_CAL_STEPS), medianOf(calLeft.lows, WALK_CAL_STEPS), leftFsr);
+    }
+  }
+  if (levelsSet && calRight.fixed && calLeft.fixed) {
+    sendControlAck(CMD_CAL_WEIGHT, (int16_t)((thresholdRight + thresholdLeft) / 2));  // both feet set
   }
 
   // New step detection:
@@ -554,15 +726,32 @@ void loop() {
   uint8_t stepFootId = 0;
   int triggeredFsr = 0;
 
-  // Checking if there is pressure on the sensors (per-sensor thresholds)
-  if(!rightFlag && rightFsr > thresholdRight){
+  bool rightDown = !rightFlag && (calRight.fixed ? swingPressed(swRight, rightFsr)
+                   : armedRight && fsrPressed(envRight, rightFsr));
+  if (rightDown && (now - lastStrikeRight) < MIN_STRIDE_MS) { rightFlag = true; rightDown = false; }  // bounce within the same step
+  bool leftDown = !leftFlag && (calLeft.fixed ? swingPressed(swLeft, leftFsr)
+                  : armedLeft && fsrPressed(envLeft, leftFsr));
+  if (leftDown && (now - lastStrikeLeft) < MIN_STRIDE_MS) { leftFlag = true; leftDown = false; }  // bounce within the same step
+  // A step after a stop (standing, weight shifts) starts the walking calibration again
+  if ((rightDown || leftDown) && (now - lastStepTime) > CAL_STOP_MS) {
+    if (!calRight.fixed) calRight.n = 0;
+    if (!calLeft.fixed) calLeft.n = 0;
+  }
+  // Checking if there is pressure on the sensors
+  if (rightDown) {
     rightFlag = true;
+    lastStrikeRight = now;
+    if (calRight.fixed) swingStrike(swRight, rightFsr);
+    else walkCalStrike(calRight);
     stepDetected = true;
     stepFootId = RIGHT;
     triggeredFsr = rightFsr;
   }
-  if(!leftFlag && leftFsr > thresholdLeft){
+  if (leftDown) {
     leftFlag = true;
+    lastStrikeLeft = now;
+    if (calLeft.fixed) swingStrike(swLeft, leftFsr);
+    else walkCalStrike(calLeft);
     stepDetected = true;
     stepFootId = LEFT;
     triggeredFsr = leftFsr;

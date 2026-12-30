@@ -22,6 +22,7 @@ import numpy as np
 SERVER = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(SERVER))
 
+from utils.gait.calibration import IMU_OF_FOOT, mounting_from, up_from
 from utils.paths import get_logs_dir, get_sim_logs_dir
 from utils.gait.events import FootTracker
 from utils.hardware.sensor_stream import TimeUnwrapper, ACC_LSB_PER_MS2, GYR_LSB_PER_DPS
@@ -105,13 +106,14 @@ def nearest_beat_errors(heard: np.ndarray, targets: np.ndarray) -> np.ndarray:
 
 
 # ----------- Strides (replay of the IMU data through the live gait code) -----------
-def replay_feet(imu: list[dict], strikes: list[dict], strike_sender: np.ndarray):
+def replay_feet(imu: list[dict], strikes: list[dict], strike_sender: np.ndarray, calibration: dict | None):
     unwrap = TimeUnwrapper()
     t = np.array([unwrap(int(r["sender_t_us"])) for r in imu])
-    raw = {RIGHT: np.array([[float(r[f"r_{a}"]) for a in AXES] for r in imu]),
-           LEFT: np.array([[float(r[f"l_{a}"]) for a in AXES] for r in imu])}
-    valid = {RIGHT: column(imu, "valid_r") > 0, LEFT: column(imu, "valid_l") > 0}
-    trackers = {RIGHT: FootTracker(RIGHT), LEFT: FootTracker(LEFT)}
+    side = {foot: IMU_OF_FOOT[foot][0] for foot in (RIGHT, LEFT)}  # "l" / "r": the IMU wired to this foot
+    raw = {foot: np.array([[float(r[f"{side[foot]}_{a}"]) for a in AXES] for r in imu]) for foot in side}
+    valid = {foot: column(imu, f"valid_{side[foot]}") > 0 for foot in side}
+    mounting, up = mounting_from(calibration), up_from(calibration)  # the session's own calibration (meta.json)
+    trackers = {foot: FootTracker(foot, *mounting.get(foot, (None, None)), up=up.get(foot)) for foot in side}
     order = np.argsort(strike_sender)
     feet = [int(strikes[i]["foot"]) for i in order]
     times = strike_sender[order]
@@ -127,7 +129,7 @@ def replay_feet(imu: list[dict], strikes: list[dict], strike_sender: np.ndarray)
     for foot in (RIGHT, LEFT):
         calib = trackers[foot].calib
         acc[foot] = np.linalg.norm(raw[foot][:, :3] / ACC_LSB_PER_MS2, axis=1)
-        if calib.ready:
+        if calib.ready and calib.axis is not None:
             pitch[foot] = calib.sign * ((raw[foot][:, 3:] / GYR_LSB_PER_DPS - calib.gyro_bias) @ calib.axis)
     return t, pitch, acc, trackers
 
@@ -158,7 +160,7 @@ def analyze(session: Path) -> dict:
     imu = read_csv(session / "imu_data.csv")
     gait_events = read_csv(session / "gait_events.csv")
     truth = read_csv(session / "sim_steps.csv")
-    latency = meta.get("phase_alignment", {}).get("settings", {}).get("latency_s", 0.030)
+    latency = meta.get("output_latency_s", meta.get("phase_alignment", {}).get("settings", {}).get("latency_s", 0.030))
 
     unwrap = TimeUnwrapper()
     strike_sender = np.array([unwrap(int(r["sender_t_us"])) for r in strikes])
@@ -168,7 +170,6 @@ def analyze(session: Path) -> dict:
 
     result = {
         "session": str(session), "latency_ms": latency * 1000,
-        "alignment_enabled": meta.get("phase_alignment", {}).get("enabled"),
         "receiver_protocol": meta.get("receiver_protocol"),
         "steps": len(strikes), "beats": len(beats),
         "duration_s": float(np.nanmax(column(beats, "pc_t")) - t0) if beats else 0.0,
@@ -196,7 +197,7 @@ def analyze(session: Path) -> dict:
         result["imu"] = {"lines": len(imu), "rate_hz": float(len(imu) / span) if span > 0 else None,
                          "valid_right_pct": float(np.mean(valid_r > 0) * 100),
                          "valid_left_pct": float(np.mean(valid_l > 0) * 100)}
-        t, pitch, acc, trackers = replay_feet(imu, strikes, strike_sender)
+        t, pitch, acc, trackers = replay_feet(imu, strikes, strike_sender, meta.get("imu_calibration"))
         result["event_lead_s"] = event_leads(gait_events, strikes, strike_sender)
         result["calibrated"] = {name: trackers[foot].calib.ready for foot, name in FEET}
         plot_data.update(imu_t=t, pitch=pitch, acc=acc)
@@ -244,7 +245,7 @@ def plot(result: dict, d: dict, path: Path):
     if beats:
         bt = column(beats, "pc_t") - t0
         ax.plot(bt, column(beats, "tempo_bpm_applied"), color="tab:blue", lw=1, label="Music tempo")
-        ax.plot(bt, column(beats, "tempo_bpm_base"), color="tab:cyan", lw=1, ls="--", label="Base tempo (before nudge)")
+        ax.plot(bt, column(beats, "tempo_bpm_base"), color="tab:cyan", lw=1, ls="--", label="Base tempo")
     ss, pc = d["strike_sender"], column(d["strikes"], "pc_t")
     if len(ss) > 1:
         dt = np.diff(ss)
@@ -296,8 +297,7 @@ def plot(result: dict, d: dict, path: Path):
         ax.set_ylabel("Pitch rate (dps)")
         ax.grid(alpha=0.3)
 
-    fig.suptitle(f"Session report: {Path(result['session']).name}  (alignment "
-                 f"{'on' if result['alignment_enabled'] else 'off'}, latency {result['latency_ms']:.0f} ms)")
+    fig.suptitle(f"Session report: {Path(result['session']).name}  (latency {result['latency_ms']:.0f} ms)")
     fig.tight_layout()
     fig.savefig(path, dpi=100)
     plt.close(fig)
@@ -306,7 +306,7 @@ def plot(result: dict, d: dict, path: Path):
 def summary(result: dict) -> str:
     lines = [f"Session {result['session']}",
              f"  {result['steps']} steps, {result['beats']} beats, {result['duration_s']:.0f} s, "
-             f"alignment {'on' if result['alignment_enabled'] else 'off'}, receiver protocol "
+             f"receiver protocol "
              f"{result['receiver_protocol']}"]
     if result.get("link"):
         lines.append(f"  Link: {result['link']}")

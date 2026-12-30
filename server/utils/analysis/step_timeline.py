@@ -26,7 +26,6 @@ sys.path.insert(0, str(SERVER))
 
 from utils.paths import get_sim_logs_dir
 from utils.hardware.sensor_stream import GYR_LSB_PER_DPS
-from utils.simulation.compare import music_spans
 from utils.simulation.fast_loop import with_music
 
 FOOT_NAME = {1: "right", 2: "left"}
@@ -56,7 +55,7 @@ def newest_sim_session(root: Path) -> Path:
 
 def build_table(session: Path) -> tuple[list[dict], dict]:
     meta = json.loads((session / "meta.json").read_text(encoding="utf-8"))
-    latency = float(meta.get("phase_alignment", {}).get("settings", {}).get("latency_s", 0.0))
+    latency = float(meta.get("output_latency_s", meta.get("phase_alignment", {}).get("settings", {}).get("latency_s", 0.0)))
     truth = read_csv(session / "sim_steps.csv")
     strikes = read_csv(session / "strikes.csv")
     predictions = read_csv(session / "predictions.csv")
@@ -69,9 +68,9 @@ def build_table(session: Path) -> tuple[list[dict], dict]:
     tempo = np.array([num(b["tempo_bpm_applied"]) for b in beats])
     strike_pc = np.array([num(s["pc_t"]) for s in strikes])
 
-    # Steps before the music started (it waits for the pace) or while it paused have no beat
+    # Steps before the music started (it waits for the first steps) have no beat
     hs_all = np.array([num(t["hs_pc_t"]) for t in truth])
-    music = with_music(hs_all, music_spans(read_csv(session / "transport.csv"), heard, latency))
+    music = with_music(hs_all, [(heard[0], heard[-1])] if len(heard) else [])
 
     by_strike = {}
     for p in predictions:
@@ -123,8 +122,7 @@ def build_table(session: Path) -> tuple[list[dict], dict]:
         rows.append(row)
 
     imu = read_csv(session / "sim_imu_data.csv")
-    context = {"start": start, "latency": latency, "heard": heard - start, "imu": imu, "session": session,
-               "aligned": bool(meta.get("phase_alignment", {}).get("enabled", False))}
+    context = {"start": start, "latency": latency, "heard": heard - start, "imu": imu, "session": session}
     return rows, context
 
 
@@ -221,7 +219,7 @@ def plot_pages(rows: list[dict], ctx: dict, out_dir: Path, page_s: float, t_from
         ax_legs.set_yticks([0, 1], ["left foot", "right foot"])
         ax_legs.set_ylim(-0.6, 1.6)
         ax_legs.set_xlim(t0, t1)
-        ax_legs.set_title(f"{ctx['session'].name}   {'alignment ON' if ctx['aligned'] else 'alignment OFF'}   "
+        ax_legs.set_title(f"{ctx['session'].name}   "
                           f"{t0:.0f}-{t1:.0f} s\n"
                           "o toe-off   x mid-swing   ▼ true heel strike   ■ PC got the step   "
                           "| blue = beat heard   label = beat minus heel strike (green < 30 ms, orange < 60, red)",
