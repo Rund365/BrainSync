@@ -1,0 +1,115 @@
+Session log started at 2026-12-20_13-27-11 (t=0.000)
+[00:00:00.000] DEBUG: Attempting to initialize MidiBeatSync...
+[00:00:00.000] DEBUG: MidiBeatSync initialized successfully.
+[00:00:00.000] Starting in DYNAMIC MODE
+[00:00:00.000] Run type: dynamic
+[00:00:00.000] Prediction model enabled: lgbm_model.joblib
+[00:00:00.000] Mode Activated: DynamicMode
+[00:00:00.000] Session started
+[00:00:00.000] DEBUG: Attempting to open serial port COM5...
+[00:00:00.000] Receiver on COM5 at 921600 baud
+[00:00:00.000] Receiver firmware: protocol 2 (IMU)
+[00:00:00.000] Setting smoothing window to 3
+[00:00:00.000] Smoothing window set response: ACK,WINDOW,3
+[00:00:00.000] Setting update stride to 1
+[00:00:00.000] Update stride set response: ACK,STRIDE,1
+[00:00:00.000] ACK,RESET received
+[00:00:00.000] ACK,START received
+[00:00:00.000] Session handshake completed
+[00:00:00.000] Running main loop...
+[00:00:00.000] Session timer started - music is now playing
+[00:00:00.012] IMU calibration: imu_calibration.json, from session session_2026-12-20_12-02-03, made 2026-12-20T12:03:51
+[00:00:00.136] Foot-path models: 6000 rows from foot_path_rows.npz
+[00:00:00.137] Tempo from the FSR steps and the strike prediction at (40.0, 50.0, 65.0, 80.0) % of each step (Kalman filter, engine/predicted_tempo.py)
+[00:00:00.137] Phase alignment off (output latency 30 ms, kp 1.0, dead-band 0 ms, max nudge 15%, phase reset 100 ms, start: on the step after 10 steps, standing: pause, max tempo change 5% per beat)
+[00:00:00.164] Processed: BPM=120.00
+[00:00:00.577] Processed: BPM=126.32
+[00:00:00.752] Processed: BPM=184.33
+[00:00:00.880] Processed: BPM=231.96
+[00:00:01.125] Processed: BPM=406.32
+[00:00:01.139] SENSORS: The right IMU is calibrated
+[00:00:01.139] SENSORS: WARNING: the right IMU sits 144 degrees off its calibration: it has moved on the shoe (or the foot was not flat on the ground). Record a new calibration walk
+[00:00:01.140] SENSORS: The left IMU is calibrated
+[00:00:01.140] SENSORS: WARNING: the left IMU sits 85 degrees off its calibration: it has moved on the shoe (or the foot was not flat on the ground). Record a new calibration walk
+[00:00:01.204] Processed: BPM=398.23
+[00:00:01.492] Processed: BPM=292.68
+[00:00:01.661] Processed: BPM=279.94
+[00:00:01.811] Processed: BPM=299.50
+[00:00:02.082] Processed: BPM=373.44
+[00:00:02.178] Processed: BPM=350.88
+[00:00:02.336] Processed: BPM=339.62
+[00:00:02.502] Processed: BPM=340.91
+[00:00:02.653] Processed: BPM=379.75
+[00:00:03.046] Processed: BPM=253.52
+[00:00:03.197] Processed: BPM=263.54
+[00:00:03.512] Processed: BPM=208.82
+[00:00:04.598] Processed: BPM=116.05
+[00:00:05.277] Processed: BPM=93.26
+[00:00:05.344] Processed: BPM=102.27
+[00:00:05.397] Processed: BPM=225.28
+[00:00:05.976] Processed: BPM=210.28
+[00:00:06.194] Processed: BPM=195.02
+[00:00:06.472] Processed: BPM=187.50
+[00:00:06.490] Processed: BPM=347.49
+[00:00:06.745] Processed: BPM=326.68
+[00:00:06.882] Processed: BPM=343.51
+[00:00:07.117] Processed: BPM=287.08
+[00:00:07.500] Processed: BPM=282.57
+[00:00:07.706] Processed: BPM=217.65
+[00:00:07.877] Processed: BPM=237.15
+[00:00:08.017] Processed: BPM=283.91
+[00:00:08.280] Processed: BPM=314.14
+[00:00:08.682] Processed: BPM=257.14
+[00:00:08.778] Processed: BPM=239.04
+[00:00:08.996] Processed: BPM=251.05
+[00:00:09.526] Processed: BPM=189.08
+[00:00:09.700] Processed: BPM=193.55
+[00:00:10.017] Processed: BPM=197.80
+[00:00:10.077] Processed: BPM=327.87
+[00:00:10.436] Processed: BPM=245.90
+[00:00:10.662] Processed: BPM=278.64
+[00:00:10.716] Processed: BPM=281.25
+[00:00:11.017] Processed: BPM=307.69
+[00:00:11.147] Processed: BPM=303.03
+[00:00:11.439] Processed: BPM=281.25
+[00:00:11.762] Processed: BPM=241.94
+[00:00:12.010] Processed: BPM=208.82
+[00:00:12.130] Processed: BPM=232.86
+[00:00:12.385] Processed: BPM=351.56
+[00:00:12.395] Processed: BPM=465.12
+[00:00:12.550] Processed: BPM=428.57
+[00:00:12.793] Processed: BPM=345.49
+[00:00:13.194] Processed: BPM=259.37
+[00:00:13.260] Processed: BPM=253.16
+[00:00:13.627] Processed: BPM=217.92
+[00:00:13.863] Processed: BPM=233.16
+[00:00:14.076] Processed: BPM=221.95
+[00:00:14.341] Processed: BPM=295.57
+[00:00:14.356] Processed: BPM=363.64
+[00:00:14.725] Processed: BPM=276.50
+[00:00:14.946] Processed: BPM=250.70
+[00:00:15.092] Processed: BPM=244.57
+[00:00:15.327] Processed: BPM=365.11
+[00:00:15.512] Processed: BPM=318.02
+[00:00:15.690] Processed: BPM=301.00
+[00:00:16.025] Processed: BPM=222.22
+[00:00:16.165] Processed: BPM=275.65
+[00:00:16.868] Processed: BPM=168.86
+[00:00:17.175] Processed: BPM=156.93
+[00:00:17.544] Processed: BPM=131.20
+[00:00:17.729] Processed: BPM=185.57
+[00:00:18.369] Processed: BPM=166.20
+[00:00:18.691] Processed: BPM=156.25
+[00:00:18.866] Processed: BPM=158.03
+[00:00:19.076] Processed: BPM=220.86
+[00:00:19.344] Processed: BPM=274.39
+[00:00:19.597] Processed: BPM=293.64
+[00:00:19.626] Processed: BPM=323.74
+[00:00:19.826] Processed: BPM=374.22
+[00:00:20.001] Processed: BPM=345.49
+[00:00:20.125] Processed: BPM=362.90
+[00:00:20.269] Session stopped by user.
+[00:00:20.270] Session ended
+[00:00:20.384] Link: IMU: 408 received, 0 lost; LIFT: 152 received, 0 lost; STEP: 82 received, 0 lost; parse errors 0, unknown lines 0
+[00:00:20.385] Prediction: Predicted 80 ms ahead within ±30 ms: right 0% (0/81), left 0% (0/1), last 20 0%
+[00:00:20.387] Tempo: no steps scored yet

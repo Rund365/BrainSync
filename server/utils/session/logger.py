@@ -22,22 +22,27 @@ class Logger:
         smoothing_window: int | None = None,
         stride: int | None = None,
         run_type: str | None = None,
+        logs_dir: Path | None = None,
+        calibration: bool = False,  # a calibration walk: kept apart, in <name>/calibration_runs/
     ):
         # Don't start timer yet - wait for first data point (when music actually starts)
         self.start_time = None
         self._timer_started = False
         self.timestamp = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
         self.gui_callback = gui_callback
+        logs_root = Path(logs_dir) if logs_dir is not None else get_logs_dir()
         if session_name and session_name.strip():
             # Sanitize name
             safe_name = "".join([c for c in session_name if c.isalnum() or c in (' ', '_', '-')]).strip()
             # logs/NAME/session_TIMESTAMP (Patient History)
-            self.parent_dir = get_logs_dir() / safe_name
+            self.parent_dir = logs_root / safe_name
             self.path = self.parent_dir / f"session_{self.timestamp}"
         else:
             # logs/Default/session_TIMESTAMP
-            self.parent_dir = get_logs_dir() / "Default"
+            self.parent_dir = logs_root / "Default"
             self.path = self.parent_dir / f"session_{self.timestamp}"
+        if calibration:  # logs/NAME/calibration_runs/session_TIMESTAMP
+            self.path = self.parent_dir / "calibration_runs" / f"session_{self.timestamp}"
 
         #setting the path to the logs directory
         self.path.mkdir(parents=True, exist_ok=True)

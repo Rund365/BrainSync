@@ -1,0 +1,268 @@
+{
+  "strike_tracking": {
+    "calibration": {
+      "right": {
+        "gyro_bias_dps": [
+          -0.04,
+          -0.01,
+          0.03
+        ],
+        "bias_std_dps": [
+          0.184,
+          0.273,
+          0.202
+        ],
+        "up": [
+          0.1532,
+          -0.7591,
+          -0.6327
+        ],
+        "up_source": "given",
+        "standing_acc_ms2": [
+          0.6524,
+          9.2876,
+          1.2134
+        ],
+        "g_level_ms2": 9.389,
+        "rejected_windows": 0,
+        "pitch_axis": [
+          0.9685,
+          0.2426,
+          -0.0567
+        ],
+        "still_samples": 50,
+        "swing_samples": 6715
+      },
+      "left": {
+        "gyro_bias_dps": [
+          -0.128,
+          -0.019,
+          0.105
+        ],
+        "bias_std_dps": [
+          0.223,
+          0.261,
+          0.273
+        ],
+        "up": [
+          0.244,
+          0.6731,
+          -0.6982
+        ],
+        "up_source": "given",
+        "standing_acc_ms2": [
+          0.3296,
+          9.7132,
+          -2.2116
+        ],
+        "g_level_ms2": 9.967,
+        "rejected_windows": 0,
+        "pitch_axis": [
+          -0.9433,
+          0.3317,
+          -0.0099
+        ],
+        "still_samples": 50,
+        "swing_samples": 6715
+      }
+    },
+    "fsr_delay_ms": {
+      "right": 0.0,
+      "left": 0.0
+    },
+    "predictor": {
+      "step_ms": {
+        "right": 865.4,
+        "left": 575.0
+      },
+      "to_delay_ms": {
+        "right": null,
+        "left": null
+      },
+      "ms_delay_ms": {
+        "right": null,
+        "left": 80.0
+      },
+      "rise_delay_ms": {
+        "right": null,
+        "left": null
+      },
+      "top_delay_ms": {
+        "right": null,
+        "left": null
+      },
+      "fall_delay_ms": {
+        "right": null,
+        "left": null
+      },
+      "sigma_ms": {
+        "B0": 213.1,
+        "B1": 25.0,
+        "B2": 12.0,
+        "B3": 30.0,
+        "B4": 25.0,
+        "B5": 25.0,
+        "B8": 30.0,
+        "B8E": 40.0
+      },
+      "path_rows": {
+        "B8": 3000,
+        "B8E": 3000
+      }
+    },
+    "clock": {
+      "offset_s": 561017.6232020407,
+      "drift_ppm": -30.81825201521229,
+      "ref_sender_s": 129.193187
+    },
+    "prediction_score": {
+      "right": {
+        "steps": 71,
+        "hits": 0,
+        "percent": 0.0
+      },
+      "left": {
+        "steps": 34,
+        "hits": 2,
+        "percent": 5.9
+      },
+      "both": {
+        "steps": 105,
+        "hits": 2,
+        "percent": 1.9
+      },
+      "recent_percent": 0.0,
+      "lead_ms": 80,
+      "tolerance_ms": 30
+    }
+  },
+  "tempo_score": {
+    "steps": 16,
+    "mean_abs_bpm": 5.1,
+    "within_band_percent": 50.0,
+    "recent_mean_abs_bpm": 5.1,
+    "band_bpm": 2.0,
+    "pace_steps": 4
+  },
+  "phase_alignment": {
+    "enabled": false,
+    "settings": {
+      "latency_s": 0.03,
+      "kp": 1.0,
+      "ki": 0.1,
+      "delta_max": 0.15,
+      "delta_rate_per_s": 2.0,
+      "deadband_s": 0.0,
+      "catchup_s": 0.03,
+      "reset_s": 0.1,
+      "reset_delta_max": 0.5,
+      "t_min_s": 0.05,
+      "bias_max_s": 0.05,
+      "bias_window_s": 0.06,
+      "max_sigma_s": 0.08,
+      "beats_per_step": 1,
+      "base_from_strikes": true,
+      "base_steps": 8,
+      "base_ahead": 0.0,
+      "base_min_steps": 1,
+      "base_uses_model": false,
+      "decay_grace": 1.5,
+      "hold_when_standing": true,
+      "start_on_step": true,
+      "start_steps": 10,
+      "start_needs_calibration": true,
+      "start_fallback_steps": 20,
+      "restart_steps": 5,
+      "start_ahead": 0.0,
+      "pause_when_standing": true,
+      "pause_after_periods": 1.75,
+      "max_change_per_beat": 0.05,
+      "max_change_far": null,
+      "far_error_s": 0.08,
+      "near_error_s": 0.03
+    },
+    "bias_ms": 0.0
+  },
+  "predicted_tempo": {
+    "pct": [
+      40.0,
+      50.0,
+      65.0,
+      80.0
+    ],
+    "readings": 57
+  },
+  "link": "IMU: 1353 received, 0 lost; LIFT: 154 received, 0 lost; STEP: 105 received, 0 lost; parse errors 0, unknown lines 0",
+  "receiver_protocol": 2,
+  "sensor_health": {
+    "open_problems": [],
+    "mount_tilt_deg": {
+      "right": 145.3,
+      "left": 35.0
+    },
+    "log": [
+      [
+        561081.533,
+        "The right IMU is calibrated"
+      ],
+      [
+        561081.533,
+        "WARNING: the right IMU sits 145 degrees off its calibration: it has moved on the shoe (or the foot was not flat on the ground). Record a new calibration walk"
+      ],
+      [
+        561081.533,
+        "The left IMU is calibrated"
+      ],
+      [
+        561081.533,
+        "WARNING: the left IMU sits 35 degrees off its calibration: it has moved on the shoe (or the foot was not flat on the ground). Record a new calibration walk"
+      ]
+    ]
+  },
+  "run_type": "dynamic",
+  "simulated": false,
+  "imu_calibration": {
+    "created": "2026-12-20T12:03:51",
+    "session": "session_2026-12-20_12-02-03",
+    "method": "gaitmap 2.6.0: gravity, PCA, forward direction sign",
+    "imus": {
+      "left": {
+        "pitch_axis": [
+          0.9685,
+          0.2426,
+          -0.0567
+        ],
+        "nearest_board_axis": "+x",
+        "angle_to_board_axis_deg": 14.4,
+        "pitch_share": 0.756,
+        "up": [
+          0.1532,
+          -0.7591,
+          -0.6327
+        ],
+        "rotation_fit_error_dps": 0.0,
+        "seconds_used": 100.5,
+        "largest_gap_s": 0.061
+      },
+      "right": {
+        "pitch_axis": [
+          -0.9433,
+          0.3317,
+          -0.0099
+        ],
+        "nearest_board_axis": "-x",
+        "angle_to_board_axis_deg": 19.4,
+        "pitch_share": 0.747,
+        "up": [
+          0.244,
+          0.6731,
+          -0.6982
+        ],
+        "rotation_fit_error_dps": 0.0,
+        "seconds_used": 100.5,
+        "largest_gap_s": 0.061
+      }
+    }
+  },
+  "calibration_walk": false
+}

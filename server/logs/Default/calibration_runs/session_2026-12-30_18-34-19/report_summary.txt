@@ -1,0 +1,13 @@
+Session C:\Users\Rund\Desktop\computer science\BrainSync Project\BrainSync\server\logs\Default\calibration_runs\session_2026-12-30_18-34-19
+  36 steps, 54 beats, 40 s, receiver protocol 3
+  Link: IMU: 798 received, 0 lost; LIFT: 36 received, 0 lost; STEP: 36 received, 0 lost; parse errors 0, unknown lines 0
+  IMU: 101 lines/s, valid right 100%, left 100%, calibrated {'right': True, 'left': True}
+  Beat vs estimated contact: median 182 ms, 3% within ±30 ms, 8% within ±50 ms, mean -89 ms
+  Prediction 400ms_ahead: median error (ms) fused 19, B0 24, B1 23, B2 192; missed 0
+  Prediction 200ms_ahead: median error (ms) fused 18, B0 24, B1 23, B2 192; missed 0
+  Prediction 100ms_ahead: median error (ms) fused 13, B0 24, B1 23, B2 33; missed 0
+  Sensors: The right IMU is calibrated
+  Sensors: The right IMU sits as in its calibration (5.2 degrees off)
+  Sensors: The left IMU is calibrated
+  Sensors: The left IMU sits as in its calibration (1.9 degrees off)
+Report: C:\Users\Rund\Desktop\computer science\BrainSync Project\BrainSync\server\logs\Default\calibration_runs\session_2026-12-30_18-34-19\report.png

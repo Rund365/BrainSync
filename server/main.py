@@ -11,17 +11,61 @@ Usage:
     python main.py [midi_path] [--manual] [--bpm N] [--serial-port COMX]
 """
 import sys
+import json
 import time
-import serial
 import argparse
 import threading
 from pathlib import Path
-from utils.hardware.midi_player import MidiBeatSync
+from utils.hardware.midi_player import MidiBeatSync, NullOutput
+from utils.hardware.sensor_stream import SensorStream, SerialReader, ImuMsg, StepMsg, LiftMsg, StatusMsg, OtherMsg
+from utils.engine.strike_tracking import StrikeTracker
+from utils.gait.calibration import CALIBRATION_FILE, load_calibration, mounting_from, up_from
+PATH_ROWS_FILE = CALIBRATION_FILE.with_name("foot_path_rows.npz")  # the foot-path models' training rows, kept between sessions
+PATH_START_FILE = CALIBRATION_FILE.with_name("foot_path_start.npz")  # rows of the 06.12 walks, for a PC with none yet (train_foot_path.py)
+from utils.engine.beat_log import BeatLog, OUTPUT_LATENCY_S
+from utils.engine.sensor_health import SensorHealth
+from utils.engine.predicted_tempo import PredictedTempo
 from utils.session.logger import Logger
+from utils.session.sensor_logger import SensorLogger
 from utils.engine.BPM_estimation import BPM_estimation
-from utils.hardware.comms import session_handshake, handle_engine_command, handle_step, send_calibration_command
+from utils.hardware.comms import (session_handshake, handle_engine_command, handle_step, send_calibration_command,
+                                  send_session_command, open_receiver)
 from utils.prediction_model.LGBM_predictor import LGBMPredictor
+from utils.simulation.walker import Walker, parse_scenario
+from utils.simulation.simulated_receiver import SimulatedReceiver
+from utils.session.plotter import generate_post_session_plot
+from utils.paths import get_sim_logs_dir
 # from utils.safety import safe_execute
+
+PACE_STEPS = 4  # OURS: the music starts at the mean pace of the last 4 steps (the pace right now)
+CAL_WEIGHT_WALK = 30000  # CAL_WEIGHT argument: the sender sets its FSR levels from the first steps (as in the sender firmware)
+STOP_BPM = 40.0  # a step more than 1.5 s after the one before is a stop: the step count starts again (OURS)
+
+
+class MusicStart:
+    """Dynamic and hybrid mode: the music waits for the first steps, then starts at the walker's
+    pace. The sender sets its FSR levels from the same first steps (CAL_WEIGHT_WALK)."""
+
+    def __init__(self, bpm_estimation, logger, notify, steps: int):
+        self.engine, self.logger, self.notify, self.steps = bpm_estimation, logger, notify, steps
+        self.instant = []  # step-to-step BPM since walking started
+
+    def on_step(self, instant_bpm: float):
+        if self.engine.player.playing or self.steps <= 0:
+            return
+        if instant_bpm < STOP_BPM:  # first step, or after a stop
+            self.instant = []
+        else:
+            self.instant.append(instant_bpm)
+        count = len(self.instant) + 1
+        if count < self.steps or len(self.instant) < PACE_STEPS:
+            self.notify(f"Walk: step {count}/{self.steps}, the music starts at your pace")
+            return
+        bpm = sum(self.instant[-PACE_STEPS:]) / PACE_STEPS
+        self.engine.start_music(bpm)
+        self.logger.log(f"Music started after {count} steps at {bpm:.1f} BPM (the last {PACE_STEPS} steps)")
+        self.notify("Music started! Continue walking.")
+
 
 #parse the arguments
 def parse_args() -> argparse.Namespace:
@@ -30,7 +74,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "midi_path",
         nargs="?",
-        default="midi_files\Technion_March1.mid",
+        # next to server/, whatever folder the command is run from
+        default=str(Path(__file__).resolve().parent.parent / "midi_files" / "Technion_March1.mid"),
         help="Path to the MIDI file to play",
     )
     parser.add_argument(
@@ -163,15 +208,62 @@ def parse_args() -> argparse.Namespace:
         help="Run weight calibration only (provide margin), then exit",
     )
     parser.add_argument(
-        "--walk-first",
-        action="store_true",
-        help="Wait for user to walk N steps before starting music",
-    )
-    parser.add_argument(
-        "--walk-steps",
+        "--start-steps",
         type=int,
         default=10,
-        help="Number of steps to collect before starting music in walk-first mode (default: 10)",
+        help="Dynamic and hybrid mode: the music starts after this many steps, at the pace of the last "
+             f"{PACE_STEPS} (default: 10; the sender sets its FSR levels from the same steps); 0 = right away",
+    )
+    parser.add_argument(
+        "--simulate",
+        type=str,
+        default=None,
+        metavar="SCENARIO",
+        help="Run without hardware: a simulated walker replaces the ESP32s. "
+             "Preset (steady, speedup, stop_start, mixed) or 'cadence:seconds,...', e.g. '110:20,130:15,0:5'",
+    )
+    parser.add_argument(
+        "--sim-seed",
+        type=int,
+        default=None,
+        help="Random seed for --simulate, to repeat the exact same walk",
+    )
+    parser.add_argument(
+        "--sim-sharp",
+        action="store_true",
+        help="Stress-test walker for --simulate: instant stops and starts, no natural drift",
+    )
+    parser.add_argument(
+        "--sim-protocol",
+        type=int,
+        choices=(1, 2),
+        default=2,
+        help="Serial protocol of the simulated receiver: 1 = today's step lines only, "
+             "2 = planned IMU firmware (STEP, IMU, LIFT, STATUS, RXSTAT). Default: 2",
+    )
+    parser.add_argument(
+        "--tempo-at-pct",
+        default=None,
+        help="Set the tempo from the FSR steps and the strike prediction, read at these %% of each step "
+             "(e.g. 40,50,65,80) before the foot lands, combined by a Kalman filter (engine/predicted_tempo.py, "
+             "chosen on the 10.12 recordings). Default: off, the receiver's average and the LGBM blend as before",
+    )
+    parser.add_argument(
+        "--baud",
+        type=int,
+        default=None,
+        help="Serial baud rate (default: found automatically, 921600 for the IMU firmware, 115200 before it)",
+    )
+    parser.add_argument(
+        "--calibration-walk",
+        action="store_true",
+        help="Record an IMU calibration walk (stand still 5 s, walk straight ahead about 20 steps, stand "
+             "still 5 s): fixed tempo. Then run utils/analysis/calibrate_imus.py on the session",
+    )
+    parser.add_argument(
+        "--no-audio",
+        action="store_true",
+        help="Do not open a MIDI port (silent run, e.g. for simulations)",
     )
     return parser.parse_args()
 
@@ -190,74 +282,121 @@ def start_stdin_listener(command_queue):
     t = threading.Thread(target=_listen, daemon=True)
     t.start()
 
+def _process_line(line_str, arrival, stream, tracker, music_start, sensor_logger, bpm_estimation, logger, player,
+                  health=None):
+    """Route one receiver line: steps to the BPM engine and the strike predictor, IMU to the feet."""
+    # TWEAK: Check for BUTTON messages first (BTN,<delta>)
+    if line_str.startswith("BTN,"):
+        parts = line_str.split(",")
+        try:
+            delta = float(parts[1])
+        except (IndexError, ValueError):
+            return
+        logger.log(f"HARDWARE: Button Delta Received: {delta}")
+        bpm_estimation.register_button_delta(delta)
+        return
+
+    msg = stream.feed(line_str, arrival)
+    if health and msg is not None:
+        health.on_message(msg, arrival)
+    if isinstance(msg, ImuMsg):
+        tracker.on_imu(msg)
+        sensor_logger.row("imu_data", [msg.t_us, f"{arrival:.6f}", msg.seq, int(msg.valid_left),
+                                       int(msg.valid_right), *msg.left.tolist(), *msg.right.tolist(),
+                                       "" if msg.fsr_left is None else msg.fsr_left,
+                                       "" if msg.fsr_right is None else msg.fsr_right])
+        return
+    if isinstance(msg, LiftMsg):
+        sensor_logger.row("gait_events", [f"{msg.sender_s:.4f}", "", msg.foot, "LIFT", ""])
+        return
+    if isinstance(msg, OtherMsg) and msg.kind in ("ACK", "ERR"):
+        _on_receiver_answer(msg, line_str, bpm_estimation, logger)
+        return
+    is_step = isinstance(msg, StepMsg) or (isinstance(msg, OtherMsg) and msg.kind == "LEGACY_STEP")
+    if not is_step:
+        return
+
+    try:
+        bpm, instant_bpm, _, _ = handle_step(line_str.encode("utf-8"), player.walkingBPM)
+    except ValueError:
+        return
+
+    # Log using wall-clock processing time to keep CSV strictly monotonic.
+    event_epoch = time.time()
+    if health:
+        health.on_step(arrival)
+
+    use_model = True
+    if isinstance(msg, StepMsg):
+        if player.playing:
+            bpm_estimation.tempo_score.on_step(msg.sender_s, player.walkingBPM)  # the music when the foot landed
+        number, contact_pc = tracker.on_step(msg)
+        if bpm_estimation.predicted_tempo is not None:  # --tempo-at-pct: the step goes through the filter
+            filtered = bpm_estimation.predicted_tempo.on_step(msg.sender_s, msg.foot)
+            if filtered is not None:
+                bpm, use_model = filtered, False
+        sensor_logger.row("strikes", [msg.t_us, f"{arrival:.6f}", msg.seq, msg.foot, msg.interval_ms, msg.fsr_value,
+                                      msg.instant_bpm, msg.avg_bpm, number,
+                                      "" if contact_pc is None else f"{contact_pc:.6f}"])
+
+    # register the step and log the data
+    bpm_estimation.register_step(bpm, instant_bpm, use_model=use_model)
+    music_start.on_step(instant_bpm)
+    logger.log_data(event_epoch, player.walkingBPM if player.playing else 0, bpm, step_event=True,
+                    instant_bpm=instant_bpm)
+    logger.log(f"Processed: BPM={bpm:.2f}")
+    if isinstance(msg, StepMsg):
+        _send_score(tracker, bpm_estimation.tempo_score, logger, event_epoch)
+
+
+def _send_score(tracker, tempo_score, logger, event_epoch):
+    """The live scores after this FSR step, for the GUI's accuracy panel: the prediction
+    (prediction_score.py) and the music's tempo against the real pace (tempo_score.py).
+    SCORE_PACKET:{json}, read by process_manager.py like DATA_PACKET."""
+    last = tracker.score.last
+    if last is None:
+        return
+    s = tracker.score.summary()
+    packet = {"t": logger._elapsed_str(event_epoch), "foot": last["foot"], "strike_s": round(last["strike_s"], 4),
+              "err": last["error_ms"], "hit": last["hit"], "both": s["both"]["percent"],
+              "right": s["right"]["percent"], "left": s["left"]["percent"], "recent": s["recent_percent"],
+              "lead_ms": s["lead_ms"], "tol_ms": s["tolerance_ms"]}
+    if tempo_score.last is not None:
+        ts = tempo_score.summary()
+        packet.update({"music": tempo_score.last["music"], "pace": tempo_score.last["pace"],
+                       "tempo_err": tempo_score.last["error_bpm"], "tempo_mean_abs": ts["mean_abs_bpm"],
+                       "tempo_within": ts["within_band_percent"], "tempo_recent": ts["recent_mean_abs_bpm"],
+                       "tempo_band": ts["band_bpm"]})
+    print(f"SCORE_PACKET:{json.dumps(packet)}")
+    sys.stdout.flush()
+
+
+def _on_receiver_answer(msg, line_str, bpm_estimation, logger):
+    """Answers to commands sent during the session; window and stride apply once the receiver took them."""
+    logger.log(f"RECEIVER: {line_str}")
+    if msg.kind != "ACK" or len(msg.fields) != 2 or msg.fields[0] not in ("WINDOW", "STRIDE"):
+        return
+    try:
+        value = int(msg.fields[1])
+    except ValueError:
+        return
+    if msg.fields[0] == "WINDOW":
+        bpm_estimation.set_smoothing_window(value)
+    else:
+        bpm_estimation.set_stride(value)
+
+
 def _notify(status_callback, message):
     """Send notification to GUI and log."""
     status_callback(message)
     print(f"NOTIFICATION:{message}")
     sys.stdout.flush()
 
-def _collect_calibration_steps(ser, player, logger, status_callback, stop_event, num_steps):
-    """Collect calibration steps and return list of BPMs."""
-    logger.log(f"WALK-FIRST MODE: Collecting {num_steps} calibration steps...")
-    _notify(status_callback, f"Please begin walking. Collecting {num_steps} steps...")
-    
-    bpms = []
-    ser.timeout = 0.2
-    
-    while len(bpms) < num_steps:
-        if stop_event and stop_event.is_set():
-            logger.log("Session stopped during calibration.")
-            return None
-            
-        if raw_line := ser.readline():
-            try:
-                bpm, instant_bpm, _, _ = handle_step(raw_line, player.walkingBPM)
-                bpms.append(bpm)
-                logger.log_data(time.time(), 0, bpm, step_event=True, instant_bpm=instant_bpm)
-                logger.log(f"Calibration step {len(bpms)}/{num_steps}: {bpm:.1f} BPM")
-                status_callback(f"Calibrating... {len(bpms)}/{num_steps} steps")
-            except ValueError:
-                continue
-    
-    return bpms
-
-def handle_startup_mode(args, ser, player, logger, bpm_estimation, status_callback, stop_event):
-    """Handle startup: walk-first (calibrate then play) or music-first (play immediately)."""
-    
-    if getattr(args, 'walk_first', False):
-        # Calibrate from walking steps
-        bpms = _collect_calibration_steps(ser, player, logger, status_callback, stop_event, 
-                                          getattr(args, 'walk_steps', 10))
-        if not bpms:
-            return False
-        
-        # Start music at calibrated BPM
-        avg_bpm = sum(bpms) / len(bpms)
-        player.set_BPM(avg_bpm)
-        player.start()
-        logger.log(f"Calibration complete. Starting music at {avg_bpm:.1f} BPM")
-        
-        # Pre-fill prediction model and seed graph data
-        for bpm in bpms:
-            bpm_estimation.register_step(bpm, bpm)
-        logger.log_data(time.time(), player.walkingBPM, avg_bpm, step_event=False)
-        
-        _notify(status_callback, "Music started! Continue walking.")
-    else:
-        # Start music immediately at default BPM
-        player.start()
-        logger.log("Running main loop...")
-        
-        # Seed initial GUI data so graph starts immediately
-        logger.log_data(time.time(), player.walkingBPM, player.walkingBPM, step_event=False)
-        
-        _notify(status_callback, "System ready - Please begin walking!")
-    
-    ser.timeout = 0  # Non-blocking for main loop
-    return True
-
 def main(args, status_callback=print, stop_event=None, session_dir_callback=None, command_queue=None):
     midi_path = args.midi_path
+    calibration_walk = getattr(args, "calibration_walk", False)
+    if calibration_walk:  # the walk only has to be recorded: fixed tempo, no beat alignment
+        args.manual, args.hybrid, args.random = True, False, False  # music right away: the standing start is recorded
     smoothing_window = getattr(args, 'smoothing', 3)
     stride = getattr(args, 'stride', 1)
     
@@ -272,11 +411,14 @@ def main(args, status_callback=print, stop_event=None, session_dir_callback=None
 
     # Calibration-only flow: open serial, send CAL_WEIGHT, and exit.
     if getattr(args, "calibrate_weight", None) is not None:
+        if getattr(args, "simulate", None):
+            status_callback("Calibration completed (simulated).")
+            return None, None, None
         margin = int(args.calibrate_weight)
         class _Logger:
             def log(self_inner, msg): status_callback(msg)
         try:
-            with serial.Serial(args.serial_port, 115200, timeout=1.0) as ser:
+            with open_receiver(args.serial_port, _Logger(), getattr(args, "baud", None), timeout=1.0) as ser:
                 ok = send_calibration_command(ser, _Logger(), margin=margin, retries=3)
                 status_callback("Calibration completed." if ok else "Calibration failed.")
         except Exception as e:
@@ -290,6 +432,8 @@ def main(args, status_callback=print, stop_event=None, session_dir_callback=None
         smoothing_window=smoothing_window,
         stride=stride,
         run_type=run_type,
+        logs_dir=get_sim_logs_dir() if getattr(args, "simulate", None) else None,
+        calibration=getattr(args, "calibration_walk", False),
     )
     
     # OUTPUT SESSION DIR FOR GUI PARSING
@@ -306,7 +450,7 @@ def main(args, status_callback=print, stop_event=None, session_dir_callback=None
     logger.log("DEBUG: Attempting to initialize MidiBeatSync...")
     
     try:
-        player = MidiBeatSync(midi_path)
+        player = MidiBeatSync(midi_path, outport=NullOutput() if getattr(args, "no_audio", False) else None)
         
         logger.log("DEBUG: MidiBeatSync initialized successfully.")
     except Exception as e:
@@ -355,6 +499,8 @@ def main(args, status_callback=print, stop_event=None, session_dir_callback=None
         random_simple_threshold=args.random_simple_threshold,
         random_simple_steps=args.random_simple_steps,
         random_simple_timeout=args.random_simple_timeout,
+        smoothing_window=smoothing_window,
+        stride=stride,
     )
     if args.alpha_up is not None:
         bpm_estimation.set_smoothing_alpha_up(args.alpha_up)
@@ -362,32 +508,51 @@ def main(args, status_callback=print, stop_event=None, session_dir_callback=None
         bpm_estimation.set_smoothing_alpha_down(args.alpha_down)
     logger.log("Session started")
     
-    # 6. Open Serial Port
-    port = args.serial_port
+    # 6. Open Serial Port (or the simulated receiver)
     ser = None
-    logger.log(f"DEBUG: Attempting to open serial port {port}...")
-    try:
-        ser = serial.Serial(port, 115200, timeout=0.2)
-        logger.log(f"DEBUG: Serial port {port} opened successfully.")
-    except Exception as e:
-        logger.log(f"Failed to open serial port {port}: {e}")
-        return player, logger, bpm_estimation
+    if getattr(args, "simulate", None):
+        try:
+            walker = Walker(parse_scenario(args.simulate), realistic=not args.sim_sharp, seed=args.sim_seed)
+        except ValueError as e:
+            logger.log(f"Invalid simulation scenario: {e}")
+            return player, logger, bpm_estimation
+        ser = SimulatedReceiver(walker, protocol=args.sim_protocol, seed=args.sim_seed)
+        ser.timeout = 0.2
+        logger.log(f"SIMULATION: scenario '{args.simulate}', {walker.duration:.0f} s, "
+                   f"{len(walker.steps)} steps (seed {args.sim_seed}, protocol {args.sim_protocol})")
+    else:
+        port = args.serial_port
+        logger.log(f"DEBUG: Attempting to open serial port {port}...")
+        try:
+            ser = open_receiver(port, logger, getattr(args, "baud", None))
+        except Exception as e:
+            logger.log(f"Failed to open serial port {port}: {e}")
+            return player, logger, bpm_estimation
 
-    if not session_handshake(ser, logger, smoothing_window=smoothing_window, stride=stride):
+    protocol = session_handshake(ser, logger, smoothing_window=smoothing_window, stride=stride)
+    if not protocol:
         logger.log("Handshake failed; aborting session")
         return player, logger, bpm_estimation
 
     # runtime serial reads should be non-blocking to avoid slowing playback
     ser.timeout = 0
     
-    # ------------------------------------------------------------------
-    # STARTUP MODE: Walk-First vs Music-First
-    # ------------------------------------------------------------------
-    startup_success = handle_startup_mode(args, ser, player, logger, bpm_estimation, status_callback, stop_event)
-    if not startup_success:
-        if ser: ser.close()
-        return player, logger, bpm_estimation
-    
+    # FSR levels: the sender sets them from the first 5 steps of each foot (the levels from the
+    # Calibrate weight button, or the last session, are replaced)
+    if not getattr(args, "simulate", None):
+        send_session_command(ser, logger, f"CAL_WEIGHT,{CAL_WEIGHT_WALK}")
+    start_steps = args.start_steps if run_type in ("dynamic", "hybrid") and not calibration_walk else 0
+    music_start = MusicStart(bpm_estimation, logger, lambda message: _notify(status_callback, message), start_steps)
+    if start_steps > 0:
+        logger.log(f"Music starts after {start_steps} steps, at the pace of the last {PACE_STEPS}")
+        logger.log_data(time.time(), 0, player.walkingBPM, step_event=False)
+        _notify(status_callback, f"Please begin walking. The music starts after {start_steps} steps, at your pace.")
+    else:
+        player.start()
+        logger.log("Running main loop...")
+        logger.log_data(time.time(), player.walkingBPM, player.walkingBPM, step_event=False)  # graph starts now
+        _notify(status_callback, "System ready - Please begin walking!")
+
     # ------------------------------------------------------------------
     # STDIN LISTENER (For Subprocess Mode)
     # If no external queue is provided, we create one and listen to STDIN.
@@ -398,7 +563,46 @@ def main(args, status_callback=print, stop_event=None, session_dir_callback=None
         command_queue = SimpleQueue()
         
         start_stdin_listener(command_queue)
-    
+
+    # ------------------------------------------------------------------
+    # SENSOR PIPELINE: reader thread -> IMU strike prediction
+    # ------------------------------------------------------------------
+    stream = SensorStream()
+    sensor_logger = SensorLogger(logger.path)
+    # IMU axes: measured once per mounting by a calibration walk (utils/analysis/calibrate_imus.py).
+    # The simulator has its own fixed axes and does not use the file.
+    imu_calibration = None if getattr(args, "simulate", None) else load_calibration()
+    if imu_calibration:
+        logger.log(f"IMU calibration: {CALIBRATION_FILE.name}, from session {imu_calibration.get('session')}, "
+                   f"made {imu_calibration.get('created')}")
+    elif not getattr(args, "simulate", None) and protocol >= 2 and not calibration_walk:
+        _notify(status_callback, f"WARNING: no IMU calibration ({CALIBRATION_FILE.name} is missing), so the "
+                                 "IMU events of this session are not valid. Record a calibration walk "
+                                 "(CALIBRATE IMUs) first.")
+        logger.log("No IMU calibration file: no IMU gait events this session")
+    if calibration_walk:
+        _notify(status_callback, "Calibration walk: stand still 5 s, walk straight ahead about 20 steps, "
+                                 "stand still 5 s, then stop the session")
+    tracker = StrikeTracker(stream, sensor_logger, mounting_from(imu_calibration) if imu_calibration else None,
+                            up_from(imu_calibration))
+    bpm_estimation.tracker = tracker
+    bpm_estimation.beat_log = BeatLog(player, sensor_logger)
+    if not getattr(args, "simulate", None):  # the foot-path models start from the earlier sessions (or the 06.12 walks)
+        for rows_file in (PATH_ROWS_FILE, PATH_START_FILE):
+            rows = tracker.predictor.load_path_file(rows_file)
+            if rows:
+                logger.log(f"Foot-path models: {rows} rows from {rows_file.name}")
+                break
+    if getattr(args, "tempo_at_pct", None):
+        pcts = tuple(float(v) for v in str(args.tempo_at_pct).split(","))
+        bpm_estimation.predicted_tempo = PredictedTempo(pcts, log=sensor_logger)
+        tracker.on_imu_strike = bpm_estimation.predicted_tempo.on_imu_strike  # the IMU steps if the FSR goes silent
+        logger.log(f"Tempo from the FSR steps and the strike prediction at {pcts} % of each step "
+                   "(Kalman filter, engine/predicted_tempo.py)")
+    health = SensorHealth(logger, tracker, stream, protocol)
+    reader = SerialReader(ser)
+    reader.start()
+
     # ==================================================================================
     # MAIN LOOP
     # ==================================================================================
@@ -406,6 +610,14 @@ def main(args, status_callback=print, stop_event=None, session_dir_callback=None
         # CHECK STOP EVENT
         if stop_event and stop_event.is_set():
             logger.log("Session stopped by user.")
+            break
+
+        if getattr(ser, "finished", False):
+            logger.log("SIMULATION: scenario finished.")
+            break
+
+        if reader.error:
+            logger.log(f"Serial read failed, ending session: {reader.error}")
             break
             
         # PROCESS COMMAND QUEUE (From GUI Pipe or Thread)
@@ -420,51 +632,62 @@ def main(args, status_callback=print, stop_event=None, session_dir_callback=None
         
         # ANIMATION: Run update_bpm() every loop iteration (manual or dynamic).
         # In manual mode this still emits log packets each loop for plotting.
+        # Everything the receiver sent since the last pass (read by the reader thread)
+        for arrival, line_str in reader.drain():
+            _process_line(line_str, arrival, stream, tracker, music_start, sensor_logger, bpm_estimation, logger, player,
+                          health)
+
+        # ANIMATION: Run update_bpm() every loop iteration (manual or dynamic).
+        # In manual mode this still emits log packets each loop for plotting.
         bpm_estimation.update_bpm()
-            
-        # read the step from the serial port
-        raw_line = ser.readline()
-        if not raw_line:
-            time.sleep(0.001)  # yield even when idle to avoid CPU/GIL starvation
-            continue
-
-        # handle the step
-        # TWEAK: Check for BUTTON messages first (BTN,<delta>)
-        try:
-            line_str = raw_line.decode("utf-8", errors="ignore").strip()
-            if line_str.startswith("BTN,"):
-                parts = line_str.split(",")
-                if len(parts) >= 2:
-                    delta = float(parts[1])
-                    logger.log(f"HARDWARE: Button Delta Received: {delta}")
-                    
-                    # Refactored to BPM_estimation
-                    bpm_estimation.register_button_delta(delta)
-                continue
-
-            bpm, instant_bpm, sensor_ts, foot = handle_step(raw_line, player.walkingBPM)
-        except ValueError:
-            time.sleep(0.001)
-            continue
-
-        # Log using wall-clock processing time to keep CSV strictly monotonic.
-        event_epoch = time.time()
-        
-        # register the step and log the data
-        bpm_estimation.register_step(bpm, instant_bpm)
-        logger.log_data(event_epoch, player.walkingBPM, bpm, step_event=True, instant_bpm=instant_bpm)
-        logger.log(f"Processed: BPM={bpm}")
+        sensor_logger.maybe_flush()
+        health.check(time.perf_counter())
 
         # CPU Yield (Prevent 100% core usage)
         time.sleep(0.001)
         
     logger.log("Session ended")
+    if calibration_walk:
+        logger.log(f"Calibration walk recorded. The GUI calibrates from it now; from the command line run: "
+                   f"python utils/analysis/calibrate_imus.py \"{logger.path}\"")
+    reader.stop()
     player.stop()
     player.close()
+    logger.log(f"Link: {stream.stats.summary()}")
+    logger.log(f"Prediction: {tracker.score.text()}")
+    logger.log(bpm_estimation.tempo_score.text())
+    if not getattr(args, "simulate", None) and not calibration_walk:
+        tracker.predictor.save_path_file(PATH_ROWS_FILE)  # for the next session
+    sensor_logger.close(meta={
+        "strike_tracking": tracker.state(),
+        "tempo_score": bpm_estimation.tempo_score.summary(),
+        "output_latency_s": OUTPUT_LATENCY_S,
+        "predicted_tempo": bpm_estimation.predicted_tempo.state() if bpm_estimation.predicted_tempo else None,
+        "link": stream.stats.summary(),
+        "receiver_protocol": protocol,
+        "sensor_health": health.state(),
+        "run_type": run_type,
+        "simulated": bool(getattr(args, "simulate", None)),
+        "imu_calibration": imu_calibration,
+        "calibration_walk": calibration_walk,
+    })
+    if hasattr(ser, "write_truth"):
+        ser.write_truth(logger.path)
+        # The GUI makes this plot for real sessions; simulated runs are started from the CLI
+        generate_post_session_plot(logger.path)
     if ser: ser.close()
     
     print("EXIT_CLEAN")
     return player, logger, bpm_estimation
 
+def _safe_console():
+    """Never crash on a character the console cannot show (e.g. emoji on a Windows code page):
+    print it as '?' instead."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
+
+
 if __name__ == "__main__":
+    _safe_console()
     main(parse_args())

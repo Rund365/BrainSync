@@ -6,6 +6,10 @@ from tkinter import ttk, filedialog, messagebox
 import time
 import sys
 import shutil
+import json
+import os
+import subprocess
+from datetime import datetime
 
 import pandas as pd
 from matplotlib.figure import Figure
@@ -36,7 +40,7 @@ def get_python_executable():
 # --- Mock imports for context ---
 try:
     from utils.paths import get_logs_dir, get_models_dir, get_plots_dir, get_midi_dir, get_research_dir, get_app_root, get_source_scripts_dir
-    from utils.session.plotter import _elapsed_to_seconds, LivePlotter, generate_post_session_plot
+    from utils.session.plotter import _elapsed_to_seconds, LivePlotter, LiveAccuracyPlotter, generate_post_session_plot
     from utils.engine.process_manager import SubprocessManager
     from utils.hardware.comms import send_calibration_command
     from utils.engine.BPM_estimation import BPM_estimation
@@ -48,6 +52,9 @@ except ImportError:
 # Default values matching ESP32 step_receiver_sketch.ino
 DEFAULT_SMOOTHING_WINDOW = 3  # Line 6: int smoothingWindow = 3
 DEFAULT_UPDATE_STRIDE = 1     # Line 7: int updateStride = 1
+
+# Tempo from the FSR steps and the strike prediction at these % of each step (main.py --tempo-at-pct)
+TEMPO_AT_PCT = "40,50,65,80"
 
 # Get smoothing alpha defaults from BPM_estimation (will be set after class check)
 DEFAULT_SMOOTHING_UP = 0.1    # Will try to read from BPM_estimation
@@ -101,6 +108,24 @@ class CollapsiblePane(ttk.Frame):
             self.content_frame.pack(fill="x", expand=True, pady=(5, 0))
         else:
             self.content_frame.pack_forget()
+
+
+
+def is_bluetooth_port(text: str) -> bool:
+    """A COM port of the PC's own Bluetooth ("Standard Serial over Bluetooth link"), never the ESP32."""
+    return "bluetooth" in text.lower()
+
+
+def best_port_index(ports) -> int:
+    """Index of the ESP32's port among the detected ones: a USB serial bridge (CP210x, CH340, ...)
+    first, never the PC's Bluetooth ports, which only time out when opened."""
+    for i, p in enumerate(ports):
+        if getattr(p, "vid", None) is not None and not is_bluetooth_port(p.description or ""):
+            return i
+    for i, p in enumerate(ports):
+        if not is_bluetooth_port(p.description or ""):
+            return i
+    return 0
 
 
 class GuiApp:
@@ -295,6 +320,7 @@ class GuiApp:
         self.status_queue = SimpleQueue()
         self.session_dir_queue = SimpleQueue()
         self.data_queue = SimpleQueue()
+        self.score_queue = SimpleQueue()  # live step accuracy: tempo (DATA_PACKET) and prediction (SCORE_PACKET)
         self.current_session_dir = None
         self.live_data_buffer = []
         # Limit how many points we render per frame (buffer keeps full history)
@@ -497,33 +523,6 @@ class GuiApp:
         self.subject_var = tk.StringVar()
         self.session_var = tk.StringVar()
         
-        # --- STARTUP MODE ---
-        section("Startup Mode")
-        startup_container = ttk.Frame(sidebar, style="Card.TFrame")
-        startup_container.pack(fill="x", pady=(0, 5))
-        
-        self.startup_mode_var = tk.StringVar(value="music_first")
-        ttk.Radiobutton(startup_container, text="🎵  Music First (Default BPM)", 
-                       value="music_first", variable=self.startup_mode_var,
-                       command=self.on_startup_mode_change).pack(anchor="w", pady=6)
-        ttk.Radiobutton(startup_container, text="🚶  Walk First (Detected BPM)", 
-                       value="walk_first", variable=self.startup_mode_var,
-                       command=self.on_startup_mode_change).pack(anchor="w", pady=6)
-        
-        # Walk steps count input (only shown when walk_first is selected)
-        self.walk_steps_frame = ttk.Frame(sidebar, style="Card.TFrame")
-        walk_steps_row = ttk.Frame(self.walk_steps_frame, style="Card.TFrame")
-        walk_steps_row.pack(fill="x", pady=(5, 0))
-        
-        ttk.Label(walk_steps_row, text="Calibration Steps:", 
-                 style="CardLabel.TLabel", font=("Segoe UI", 9)).pack(side="left", padx=(10, 5))
-        self.walk_steps_var = tk.StringVar(value="10")
-        ttk.Entry(walk_steps_row, textvariable=self.walk_steps_var, 
-                 width=8, font=("Segoe UI", 10)).pack(side="left", padx=(0, 5))
-        ttk.Label(walk_steps_row, text="steps", 
-                 style="CardLabel.TLabel", font=("Segoe UI", 9)).pack(side="left")
-        # Initially hidden
-        
         # --- INFO ABOUT MODE SETTINGS TAB ---
         info_frame = ttk.Frame(sidebar, style="Card.TFrame", padding=10)
         info_frame.pack(fill="x", pady=(15, 0))
@@ -549,6 +548,10 @@ class GuiApp:
         self.btn_calibrate = ttk.Button(sidebar, text="✅  CALIBRATE WEIGHT", command=self.on_calibrate_weight, 
                                          style="Success.TButton")
         self.btn_calibrate.pack(fill="x", pady=(0, 12))
+
+        self.btn_calibrate_imu = ttk.Button(sidebar, text="🧭  CALIBRATE IMUs", command=self.start_imu_calibration,
+                                             style="Success.TButton")
+        self.btn_calibrate_imu.pack(fill="x", pady=(0, 12))
 
         self.btn_quit = ttk.Button(sidebar, text="❌  QUIT APPLICATION", command=self.quit_app, 
                                     style="Secondary.TButton")
@@ -621,19 +624,27 @@ class GuiApp:
         ttk.Checkbutton(viz_controls, text="Show 0.5x BPM Reference", variable=self.show_half_var, 
                         command=self.update_plot_options).pack(side="right", padx=15)
         
+        # Live accuracy line (updated on every step, see refresh_accuracy)
+        self.acc_text = tk.StringVar(value="Accuracy: waiting for steps...")
+        ttk.Label(tab_session, textvariable=self.acc_text, style="Sub.TLabel",
+                  font=("Segoe UI", 11, "bold")).pack(fill="x", padx=12, pady=(0, 6))
+
         # Plot card with enhanced styling
         plot_card = ttk.Frame(tab_session, style="Card.TFrame", padding=15)
         plot_card.pack(fill="both", expand=True, padx=10, pady=(0, 10))
         
         self.figure = Figure(figsize=(5, 4), dpi=100)
         self.figure.patch.set_facecolor(self.P.get("plot_bg", self.P["card_bg"]))
-        self.ax1 = self.figure.add_subplot(111)
+        grid = self.figure.add_gridspec(2, 1, height_ratios=[3, 1.6])
+        self.ax1 = self.figure.add_subplot(grid[0])
         self.ax2 = None
-        self.figure.subplots_adjust(left=0.08, bottom=0.1, right=0.95, top=0.92)
+        self.ax_acc = self.figure.add_subplot(grid[1], sharex=self.ax1)  # step accuracy, same time axis
+        self.figure.subplots_adjust(left=0.08, bottom=0.08, right=0.95, top=0.94, hspace=0.45)
         
         self.plotter = LivePlotter(self.ax1, self.P)
         self.plotter.view_window_sec = self.view_window_sec
         self.plotter.update(pd.DataFrame({"seconds": [], "walking_bpm": [], "song_bpm": [], "step_event": []}))
+        self.acc_plotter = LiveAccuracyPlotter(self.ax_acc, self.P)
 
         self.canvas = FigureCanvasTkAgg(self.figure, master=plot_card)
         canvas_widget = self.canvas.get_tk_widget()
@@ -740,7 +751,7 @@ class GuiApp:
         values = [f"{p.device} - {p.description}" for p in ports]
         self.port_combo['values'] = values
         if values:
-            self.port_combo.current(0)
+            self.port_combo.current(best_port_index(ports))
         else:
             self.port_combo.set("No devices found")
             
@@ -1095,12 +1106,64 @@ class GuiApp:
             if original:  # Only complain if they actually entered something invalid
                 self.log(f"❌ Invalid Unlock Threshold '{original}' - enter a number (5.0-50.0)")
 
-    def on_startup_mode_change(self):
-        """Show/hide walk steps input based on startup mode selection."""
-        if self.startup_mode_var.get() == "walk_first":
-            self.walk_steps_frame.pack(fill="x", pady=(0, 10), after=self.walk_steps_frame.master.winfo_children()[self.walk_steps_frame.master.winfo_children().index(self.walk_steps_frame)-1])
-        else:
-            self.walk_steps_frame.pack_forget()
+    # ====================== POST-SESSION REPORT ======================
+    def _start_session_report(self, session_dir):
+        """Session report (utils/analysis/session_report.py) for sessions with IMU data, in the background."""
+        session_dir = Path(session_dir)
+        imu_file = session_dir / "imu_data.csv"
+        if not imu_file.exists() or imu_file.stat().st_size < 500:
+            return  # old firmware or no IMU data: the old plot is all there is
+        python_exe = get_python_executable()
+        script = Path(__file__).resolve().parent / "utils" / "analysis" / "session_report.py"
+        if not python_exe or not script.exists():
+            return
+        self.log("Making the session report...")
+
+        def _worker():
+            try:
+                # Own process: the report uses pyplot, which must not run in the GUI's threads
+                proc = subprocess.run([python_exe, str(script), str(session_dir)], cwd=str(script.parents[2]),
+                                      capture_output=True, text=True, timeout=300)
+                text = proc.stdout.strip()
+                if proc.returncode != 0 or not (session_dir / "report.png").exists():
+                    err = (proc.stderr.strip().splitlines() or ["unknown error"])[-1]
+                    self.root.after(0, lambda: self.log(f"Session report failed: {err}"))
+                    return
+                (session_dir / "report_summary.txt").write_text(text, encoding="utf-8")
+                self.root.after(0, lambda: self._show_session_report(session_dir, text))
+            except Exception as e:
+                self.root.after(0, lambda e=e: self.log(f"Session report failed: {e}"))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _open_path(self, path):
+        try:
+            if os.name == "nt":
+                os.startfile(str(path))
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", str(path)])
+            else:
+                subprocess.Popen(["xdg-open", str(path)])
+        except Exception as e:
+            self.log(f"Cannot open {path}: {e}")
+
+    def _show_session_report(self, session_dir: Path, text: str):
+        self.log(f"Session report saved to {session_dir.name}")
+        win = tk.Toplevel(self.root)
+        win.title(f"Session report - {session_dir.name}")
+        win.configure(bg=self.P["card_bg"])
+        box = tk.Text(win, width=110, height=min(24, text.count("\n") + 3), wrap="word", font=("Consolas", 10),
+                      bg=self.P["card_bg"], fg=self.P["text_main"], relief="flat", padx=12, pady=12)
+        box.insert("1.0", text)
+        box.configure(state="disabled")
+        box.pack(fill="both", expand=True)
+        buttons = ttk.Frame(win, style="Card.TFrame", padding=10)
+        buttons.pack(fill="x")
+        ttk.Button(buttons, text="Open report graphs", style="Compact.TButton",
+                   command=lambda: self._open_path(session_dir / "report.png")).pack(side="left", padx=(0, 8))
+        ttk.Button(buttons, text="Open session folder", style="Compact.TButton",
+                   command=lambda: self._open_path(session_dir)).pack(side="left", padx=(0, 8))
+        ttk.Button(buttons, text="Close", style="Compact.TButton", command=win.destroy).pack(side="right")
 
     def start_session(self):
         """Action for the 'START SESSION' button."""
@@ -1113,7 +1176,12 @@ class GuiApp:
         self.live_data_buffer = []
         while not self.data_queue.empty():
             self.data_queue.get_nowait()
+        while not self.score_queue.empty():
+            self.score_queue.get_nowait()
         self.plotter.reset()
+        self.acc_plotter.reset()
+        self._acc_score = None
+        self.acc_text.set("Accuracy: waiting for steps...")
         # Pre-warm renderer so the first incoming packets do not pay the initial draw cost.
         try:
             self.canvas.draw()
@@ -1173,15 +1241,6 @@ class GuiApp:
         # Get selected prediction model path
         model_path = self.get_selected_model_path()
         
-        # Get startup mode parameters
-        startup_mode = self.startup_mode_var.get()
-        walk_steps = None
-        if startup_mode == "walk_first":
-            try:
-                walk_steps = int(self.walk_steps_var.get())
-            except:
-                walk_steps = 10  # Default
-        
         # Create and start the Subprocess Manager
         self.session_thread = SubprocessManager(
             str(p),
@@ -1209,14 +1268,16 @@ class GuiApp:
             hybrid_unlock_threshold=self.hybrid_unlock_thres_var.get(),
             gui_sync_callback=self.on_gui_sync,
             model_path=model_path,
-            startup_mode=startup_mode,
-            walk_steps=walk_steps,
+            tempo_at_pct=TEMPO_AT_PCT,
+            calibration_walk=getattr(self, "_calibration_walk", False),
+            score_callback=self.enqueue_score,
         )
         
         # Update UI state
         self.is_running = True
         self.btn_start.configure(state="disabled"); self.btn_stop.configure(state="normal")
-        self._set_led(self.led_run, True, self.P["warning"]); self.log(f"Session running on {port}")
+        self._set_led(self.led_run, True, self.P["warning"])
+        self.log(f"Session running on {port}")
 
     def refresh_ports(self):
         """Populate the combobox with detected serial ports."""
@@ -1225,7 +1286,7 @@ class GuiApp:
         values = [f"{p.device} - {p.description}" for p in ports]
         self.port_combo['values'] = values
         if values:
-            self.port_combo.current(0)
+            self.port_combo.current(best_port_index(ports))
         else:
             self.port_combo.set("No devices found")
             
@@ -1421,6 +1482,52 @@ class GuiApp:
 
 
 
+    def start_imu_calibration(self):
+        """Action for the 'CALIBRATE IMUs' button: records a calibration walk as a session. When it is
+        stopped, utils/analysis/calibrate_imus.py measures each IMU's axes from it."""
+        if self.is_running or self.is_training:
+            return
+        self._calibration_walk = True
+        self.start_session()
+        if not self.is_running:  # the session did not start (no serial port, no MIDI file)
+            self._calibration_walk = False
+            return
+        self.log("Calibration walk: stand still 5 s, walk straight ahead about 20 steps, stand still 5 s, "
+                 "then press STOP SESSION.")
+
+    def _run_imu_calibration(self, session_dir):
+        """Runs the IMU calibration on a recorded calibration walk, in the background."""
+        python_exe = get_python_executable()
+        script = Path(__file__).resolve().parent / "utils" / "analysis" / "calibrate_imus.py"
+        if not session_dir or not python_exe or not script.exists():
+            self.log("IMU calibration could not be started.")
+            return
+        self.log("Calibrating the IMUs from this walk (can take a minute the first time)...")
+
+        def _worker():
+            try:
+                proc = subprocess.run([python_exe, str(script), str(session_dir)], cwd=str(script.parents[2]),
+                                      capture_output=True, text=True, timeout=600)
+                lines = [line for line in proc.stdout.strip().splitlines() if line.strip()]
+                if proc.returncode != 0:
+                    err = " ".join(proc.stderr.strip().splitlines()[-2:]) or "unknown error"
+
+                    def _failed():
+                        self.log(f"IMU calibration failed: {err}")
+                        self.show_notification("⚠️ IMU calibration failed, see the log", duration=8000)
+                    self.root.after(0, _failed)
+                    return
+
+                def _done():
+                    for line in lines:
+                        self.log(line)
+                    self.show_notification("✅ IMU calibration saved", duration=8000)
+                self.root.after(0, _done)
+            except Exception as e:
+                self.root.after(0, lambda e=e: self.log(f"IMU calibration failed: {e}"))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
     def stop_session(self):
         """Action for the 'STOP SESSION' button."""
         if self.session_thread: self.session_thread.stop()
@@ -1454,6 +1561,10 @@ class GuiApp:
                 self.log(f"Saved plot to {self.current_session_dir.name}")
             except Exception as e:
                 self.log(f"Plot failed: {e}")
+            self._start_session_report(self.current_session_dir)
+            if getattr(self, "_calibration_walk", False):
+                self._run_imu_calibration(self.current_session_dir)
+        self._calibration_walk = False
 
         # Reset live buffers and plot for next session
         # self.live_data_buffer = [] # Retain buffer so user can see last session
@@ -1546,10 +1657,10 @@ class GuiApp:
         def _worker():
             ok = False
             try:
-                import serial
-                with serial.Serial(port, 115200, timeout=1.0) as ser:
-                    class _Logger:
-                        def log(self, msg): self_outer.log(msg)
+                from utils.hardware.comms import open_receiver
+                class _Logger:
+                    def log(self, msg): self_outer.log(msg)
+                with open_receiver(port, _Logger(), timeout=1.0) as ser:
                     ok = send_calibration_command(ser, _Logger(), margin=margin, retries=3)
             except Exception as e:
                 self.log(f"Calibration failed: {e}")
@@ -2908,6 +3019,9 @@ class GuiApp:
         if hasattr(self, 'plotter'):
             self.plotter.P = self.P
             self.plotter._style_axes(self.plotter.ax1, "LIVE BPM TRACE", "BPM", show_x=True)
+        if hasattr(self, 'acc_plotter'):
+            self.acc_plotter.P = self.P
+            self.acc_plotter.style()
         
         try:
             self.canvas.draw_idle()
@@ -3195,6 +3309,48 @@ class GuiApp:
         self.session_dir_queue.put(p)
     def enqueue_data(self, d):
         self.data_queue.put(d)
+
+    def enqueue_score(self, packet):
+        self.score_queue.put(("score", packet.get("t"), packet, None))
+
+    def refresh_accuracy(self):
+        """Live accuracy: the line above the plot and the STEP ACCURACY panel, updated on every step."""
+        changed = False
+        while not self.score_queue.empty():
+            kind, t, a, b = self.score_queue.get_nowait()
+            try:
+                seconds = _elapsed_to_seconds(t)
+            except Exception:
+                continue
+            if seconds is None or pd.isna(seconds):
+                continue
+            self.acc_plotter.add_score(seconds, a)
+            if a.get("pace"):  # the music against the real pace (FSR), engine/tempo_score.py
+                self.acc_plotter.add_tempo(seconds, a.get("music"), a.get("pace"))
+            self._acc_score = a
+            changed = True
+        if not changed:
+            return
+        ap = self.acc_plotter
+        pct = lambda v: "-" if v is None else f"{v:.0f}%"
+        lines = []
+        sc = getattr(self, "_acc_score", None)
+        if sc:
+            mp = ap.mean_all(ap.pred)
+            lines.append(f"Prediction ({sc.get('lead_ms', 80)} ms ahead, ±{sc.get('tol_ms', 30)} ms): "
+                         f"{pct(sc.get('both'))} hits  ·  R {pct(sc.get('right'))}  ·  L {pct(sc.get('left'))}"
+                         f"  ·  last 20 {pct(sc.get('recent'))}" + (f"  ·  per step {mp:.1f}%" if mp is not None else ""))
+        if sc and sc.get("pace"):
+            lines.append(f"Tempo: music {sc['music']:.1f} vs your pace {sc['pace']:.1f} BPM ({sc['tempo_err']:+.1f})  ·  "
+                         f"off by {sc['tempo_mean_abs']:.1f} BPM on average, last 20 {sc['tempo_recent']:.1f}  ·  "
+                         f"within ±{sc['tempo_band']:g} BPM {pct(sc['tempo_within'])}")
+        if lines:
+            self.acc_text.set("\n".join(lines))
+        try:
+            ap.update(x_min=self.ax1.get_xlim()[0])
+            self.canvas.draw_idle()
+        except Exception as e:
+            print(f"Accuracy plot error: {e}")
     
     def poll_status(self):
         """Checks for new status messages every 200ms."""
@@ -3227,7 +3383,9 @@ class GuiApp:
         """Updates the graph every 50ms (20 FPS)."""
         if not self.is_app_active: return
         
-        if self.current_session_dir: self.refresh_plot()
+        if self.current_session_dir:
+            self.refresh_plot()
+            self.refresh_accuracy()
         
         self.job_plot = self.root.after(50, self.poll_plot)
 
@@ -3261,12 +3419,10 @@ class GuiApp:
                 
                 if not new_values:
                     self.port_combo.set("No devices found")
-                elif current_selection not in new_values:
-                    # Current selected device disappeared, or first run
-                    if "No devices" in current_selection or current_selection == "":
-                         self.port_combo.current(0)
-                    else:
-                        self.port_combo.current(0)
+                elif current_selection not in new_values or is_bluetooth_port(current_selection):
+                    # Current device disappeared, first run, or a Bluetooth port is selected while
+                    # an ESP32 may have been plugged in: pick the ESP32's USB port
+                    self.port_combo.current(best_port_index(ports))
         except: pass
 
     def refresh_plot(self):

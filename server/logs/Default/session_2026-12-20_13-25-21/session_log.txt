@@ -1,0 +1,62 @@
+Session log started at 2026-12-20_13-25-21 (t=0.000)
+[00:00:00.000] DEBUG: Attempting to initialize MidiBeatSync...
+[00:00:00.000] DEBUG: MidiBeatSync initialized successfully.
+[00:00:00.000] Starting in DYNAMIC MODE
+[00:00:00.000] Run type: dynamic
+[00:00:00.000] Prediction model enabled: lgbm_model.joblib
+[00:00:00.000] Mode Activated: DynamicMode
+[00:00:00.000] Session started
+[00:00:00.000] DEBUG: Attempting to open serial port COM5...
+[00:00:00.000] Receiver on COM5 at 921600 baud
+[00:00:00.000] Receiver firmware: protocol 2 (IMU)
+[00:00:00.000] Setting smoothing window to 3
+[00:00:00.000] Smoothing window set response: ACK,WINDOW,3
+[00:00:00.000] Setting update stride to 1
+[00:00:00.000] Update stride set response: ACK,STRIDE,1
+[00:00:00.000] ACK,RESET received
+[00:00:00.000] ACK,START received
+[00:00:00.000] Session handshake completed
+[00:00:00.000] Running main loop...
+[00:00:00.000] Session timer started - music is now playing
+[00:00:00.013] IMU calibration: imu_calibration.json, from session session_2026-12-20_12-02-03, made 2026-12-20T12:03:51
+[00:00:00.136] Foot-path models: 6000 rows from foot_path_rows.npz
+[00:00:00.136] Tempo from the FSR steps and the strike prediction at (40.0, 50.0, 65.0, 80.0) % of each step (Kalman filter, engine/predicted_tempo.py)
+[00:00:00.137] Phase alignment off (output latency 30 ms, kp 1.0, dead-band 0 ms, max nudge 15%, phase reset 100 ms, start: on the step after 10 steps, standing: pause, max tempo change 5% per beat)
+[00:00:00.161] Processed: BPM=120.00
+[00:00:00.427] Processed: BPM=191.08
+[00:00:00.551] Processed: BPM=273.35
+[00:00:00.739] Processed: BPM=288.46
+[00:00:01.033] Processed: BPM=360.00
+[00:00:01.053] Processed: BPM=360.00
+[00:00:01.140] SENSORS: The right IMU is calibrated
+[00:00:01.140] SENSORS: WARNING: the right IMU sits 144 degrees off its calibration: it has moved on the shoe (or the foot was not flat on the ground). Record a new calibration walk
+[00:00:01.140] SENSORS: The left IMU is calibrated
+[00:00:01.140] SENSORS: WARNING: the left IMU sits 36 degrees off its calibration: it has moved on the shoe (or the foot was not flat on the ground). Record a new calibration walk
+[00:00:01.206] Processed: BPM=384.62
+[00:00:01.399] Processed: BPM=382.98
+[00:00:01.587] Processed: BPM=337.08
+[00:00:01.897] Processed: BPM=309.81
+[00:00:01.988] Processed: BPM=305.08
+[00:00:02.200] Processed: BPM=293.64
+[00:00:02.345] Processed: BPM=324.91
+[00:00:02.497] Processed: BPM=353.63
+[00:00:02.744] Processed: BPM=425.53
+[00:00:02.860] Processed: BPM=348.16
+[00:00:02.978] Processed: BPM=373.44
+[00:00:03.190] Processed: BPM=316.90
+[00:00:03.343] Processed: BPM=371.13
+[00:00:03.826] Processed: BPM=240.32
+[00:00:03.908] Processed: BPM=251.05
+[00:00:04.208] Processed: BPM=208.33
+[00:00:04.370] Processed: BPM=280.81
+[00:00:04.494] Processed: BPM=307.69
+[00:00:04.794] Processed: BPM=381.36
+[00:00:04.887] Processed: BPM=347.49
+[00:00:05.046] Processed: BPM=325.50
+[00:00:05.438] Processed: BPM=237.47
+[00:00:05.557] Processed: BPM=268.66
+[00:00:05.601] Session stopped by user.
+[00:00:05.601] Session ended
+[00:00:05.725] Link: IMU: 114 received, 0 lost; LIFT: 56 received, 0 lost; STEP: 29 received, 0 lost; parse errors 0, unknown lines 0
+[00:00:05.728] Prediction: Predicted 80 ms ahead within ±30 ms: right 0% (0/29), left - (0/0), last 20 0%
+[00:00:05.729] Tempo: no steps scored yet

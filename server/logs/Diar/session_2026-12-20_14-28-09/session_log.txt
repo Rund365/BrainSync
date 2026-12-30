@@ -1,0 +1,36 @@
+Session log started at 2026-12-20_14-28-09 (t=0.000)
+[00:00:00.000] DEBUG: Attempting to initialize MidiBeatSync...
+[00:00:00.000] DEBUG: MidiBeatSync initialized successfully.
+[00:00:00.000] Starting in DYNAMIC MODE
+[00:00:00.000] Run type: dynamic
+[00:00:00.000] Prediction model enabled: lgbm_model.joblib
+[00:00:00.000] Mode Activated: DynamicMode
+[00:00:00.000] Session started
+[00:00:00.000] DEBUG: Attempting to open serial port COM5...
+[00:00:00.000] Receiver on COM5 at 921600 baud
+[00:00:00.000] Receiver firmware: protocol 2 (IMU)
+[00:00:00.000] Setting smoothing window to 3
+[00:00:00.000] Smoothing window set response: ACK,WINDOW,3
+[00:00:00.000] Setting update stride to 1
+[00:00:00.000] Update stride set response: ACK,STRIDE,1
+[00:00:00.000] ACK,RESET received
+[00:00:00.000] ACK,START received
+[00:00:00.000] Session handshake completed
+[00:00:00.000] Running main loop...
+[00:00:00.000] Session timer started - music is now playing
+[00:00:00.013] IMU calibration: imu_calibration.json, from session session_2026-12-20_13-58-37, made 2026-12-20T14:00:12
+[00:00:00.137] Foot-path models: 6000 rows from foot_path_rows.npz
+[00:00:00.139] Tempo from the FSR steps and the strike prediction at (40.0, 50.0, 65.0, 80.0) % of each step (Kalman filter, engine/predicted_tempo.py)
+[00:00:00.139] Phase alignment off (output latency 30 ms, kp 1.0, dead-band 0 ms, max nudge 15%, phase reset 100 ms, start: on the step after 10 steps, standing: pause, max tempo change 5% per beat)
+[00:00:01.142] SENSORS: The right IMU is calibrated
+[00:00:01.142] SENSORS: The right IMU sits as in its calibration (2.5 degrees off)
+[00:00:01.143] SENSORS: The left IMU is calibrated
+[00:00:01.143] SENSORS: The left IMU sits as in its calibration (1.4 degrees off)
+[00:00:02.829] Processed: BPM=120.00
+[00:00:03.844] Processed: BPM=59.29
+[00:00:04.914] Processed: BPM=57.55
+[00:00:07.509] Session stopped by user.
+[00:00:07.509] Session ended
+[00:00:07.664] Link: IMU: 153 received, 0 lost; LIFT: 4 received, 0 lost; STEP: 3 received, 0 lost; parse errors 0, unknown lines 0
+[00:00:07.665] Prediction: Predicted 80 ms ahead within ±30 ms: right - (0/0), left 33% (1/3), last 20 33%
+[00:00:07.667] Tempo: no steps scored yet

@@ -1,0 +1,78 @@
+Session log started at 2026-12-06_17-26-39 (t=0.000)
+[00:00:00.000] DEBUG: Attempting to initialize MidiBeatSync...
+[00:00:00.000] DEBUG: MidiBeatSync initialized successfully.
+[00:00:00.000] Starting in MANUAL MODE.
+[00:00:00.000] Using default song BPM: 120.0
+[00:00:00.000] Run type: manual
+[00:00:00.000] Prediction model enabled: lgbm_model.joblib
+[00:00:00.000] Mode Activated: ManualMode
+[00:00:00.000] Session started
+[00:00:00.000] DEBUG: Attempting to open serial port COM5...
+[00:00:00.000] Receiver on COM5 at 921600 baud
+[00:00:00.000] Receiver firmware: protocol 2 (IMU)
+[00:00:00.000] Setting smoothing window to 3
+[00:00:00.000] Smoothing window set response: ACK,WINDOW,3
+[00:00:00.000] Setting update stride to 1
+[00:00:00.000] Update stride set response: ACK,STRIDE,1
+[00:00:00.000] ACK,RESET received
+[00:00:00.000] ACK,START received
+[00:00:00.000] Session handshake completed
+[00:00:00.000] Running main loop...
+[00:00:00.000] Session timer started - music is now playing
+[00:00:00.019] IMU calibration: imu_calibration.json, from session session_2026-12-06_16-13-48, made 2026-12-06T16:15:02
+[00:00:00.020] Phase alignment off (output latency 30 ms, kp 1.0, dead-band 0 ms, max nudge 15%, phase reset 100 ms, start: on the step after 10 steps, standing: pause, max tempo change 5% per beat)
+[00:00:01.027] SENSORS: The right IMU is calibrated
+[00:00:01.027] SENSORS: The right IMU sits as in its calibration (1.5 degrees off)
+[00:00:01.027] SENSORS: The left IMU is calibrated
+[00:00:01.028] SENSORS: The left IMU sits as in its calibration (2.4 degrees off)
+[00:00:10.452] Processed: BPM=120.00
+[00:00:11.347] Processed: BPM=67.04
+[00:00:12.307] Processed: BPM=64.69
+[00:00:13.171] Processed: BPM=66.32
+[00:00:14.074] Processed: BPM=66.10
+[00:00:14.997] Processed: BPM=66.99
+[00:00:15.913] Processed: BPM=65.57
+[00:00:16.809] Processed: BPM=65.79
+[00:00:17.824] Processed: BPM=63.65
+[00:00:18.942] Processed: BPM=59.46
+[00:00:19.920] Processed: BPM=57.86
+[00:00:20.870] Processed: BPM=59.09
+[00:00:21.801] Processed: BPM=62.92
+[00:00:22.729] Processed: BPM=64.13
+[00:00:23.629] Processed: BPM=65.26
+[00:00:24.545] Processed: BPM=65.74
+[00:00:25.452] Processed: BPM=66.03
+[00:00:26.393] Processed: BPM=65.15
+[00:00:27.270] Processed: BPM=65.93
+[00:00:28.221] Processed: BPM=65.05
+[00:00:29.051] Processed: BPM=67.77
+[00:00:30.103] Processed: BPM=63.54
+[00:00:31.031] Processed: BPM=64.06
+[00:00:32.058] Processed: BPM=59.82
+[00:00:33.017] Processed: BPM=61.81
+[00:00:33.900] Processed: BPM=62.72
+[00:00:34.857] Processed: BPM=64.63
+[00:00:35.752] Processed: BPM=65.77
+[00:00:36.562] Processed: BPM=67.64
+[00:00:37.495] Processed: BPM=67.87
+[00:00:38.351] Processed: BPM=69.28
+[00:00:39.295] Processed: BPM=65.93
+[00:00:40.192] Processed: BPM=66.79
+[00:00:41.296] Processed: BPM=61.08
+[00:00:42.191] Processed: BPM=62.15
+[00:00:43.197] Processed: BPM=59.80
+[00:00:44.043] Processed: BPM=65.69
+[00:00:44.895] Processed: BPM=66.49
+[00:00:45.719] Processed: BPM=71.43
+[00:00:46.713] Processed: BPM=67.24
+[00:00:47.658] Processed: BPM=65.17
+[00:00:48.627] Processed: BPM=61.92
+[00:00:49.499] Processed: BPM=64.61
+[00:00:50.525] Processed: BPM=62.70
+[00:00:51.593] Processed: BPM=60.75
+[00:00:52.545] Processed: BPM=59.23
+[00:00:54.113] Processed: BPM=50.18
+[00:01:02.976] Session stopped by user.
+[00:01:02.976] Session ended
+[00:01:02.977] Calibration walk recorded. The GUI calibrates from it now; from the command line run: python utils/analysis/calibrate_imus.py "C:\Users\Rund\Desktop\computer science\BrainSync Project\BrainSync\server\logs\Diar\session_2026-12-06_17-26-39"
+[00:01:03.091] Link: IMU: 1261 received, 0 lost; LIFT: 47 received, 0 lost; STEP: 47 received, 0 lost; parse errors 0, unknown lines 0

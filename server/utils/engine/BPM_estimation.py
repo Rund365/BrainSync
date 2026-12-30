@@ -9,6 +9,7 @@ from ..Modes.manual_mode import ManualMode
 from ..Modes.random_mode import RandomMode
 from ..Modes.dynamic_mode import DynamicMode
 from ..Modes.hybrid_mode import HybridMode
+from .tempo_score import TempoScore
 
 class BPM_estimation:
     def __init__(self, player: MidiBeatSync, logger: Logger, initial_mode: str = "dynamic",
@@ -17,12 +18,17 @@ class BPM_estimation:
                 hybrid_lock_steps: int = 5, hybrid_unlock_time: float = 1.5,
                 hybrid_stability_threshold: float = 5.0, hybrid_unlock_threshold: float = 10.0,
                 random_simple_threshold: float = 5.0, random_simple_steps: int = 20,
-                random_simple_timeout: float = 30.0) -> None:
+                random_simple_timeout: float = 30.0,
+                smoothing_window: int = 3, stride: int = 1) -> None:
         
         # ------------ Context ------------
         self.player = player
         self.logger = logger
         self.prediction_model = prediction_model
+        # Must match what the receiver ESP32 uses; the model takes them as features
+        self.smoothing_window = smoothing_window
+        self.stride = stride
+        self._logged_prediction_errors = set()
         
         # ------------ State ------------
         self.step_count = 0
@@ -75,6 +81,17 @@ class BPM_estimation:
         self.smoothing_alpha_up = 0.1
         self.smoothing_alpha_down = 0.05
         self.target_bpm = player.walkingBPM
+
+        # ------------ Tempo = base (from the mode) ------------
+        self.base_bpm = player.walkingBPM
+        self.tracker = None  # StrikeTracker, set by main when the IMU pipeline runs
+        self.last_strike = None  # its next-strike prediction, refreshed every loop
+        self.beat_log = None  # BeatLog (beats.csv), set by main
+        self.predicted_tempo = None  # PredictedTempo (engine/predicted_tempo.py), set by main with --tempo-at-pct
+        self.tempo_score = TempoScore()  # the music against the walker's real pace (FSR), per step
+        self._sent_bpm = player.walkingBPM
+        # The modes slow down once the next step is later than one step period x this
+        self.decay_grace = 1.0
 
         # ------------ ML Warmup ------------
         self._warmup_done = threading.Event()
@@ -142,30 +159,56 @@ class BPM_estimation:
         return self.dynamic_mode_obj
 
     def _run_warmup(self, initial_bpm):
-        try: self.prediction_model.warmup(initial_bpm)
-        except: self._warmup_failed = True
-        finally: self._warmup_done.set()
+        try:
+            self.prediction_model.warmup(initial_bpm)
+        except Exception as e:
+            self._warmup_failed = True
+            self.logger.log(f"Prediction model warmup failed, prediction disabled: {e!r}")
+        finally:
+            self._warmup_done.set()
+
+    def _log_prediction_error(self, e: Exception):
+        # Once per distinct error; register_step runs on every step
+        key = repr(e)
+        if key not in self._logged_prediction_errors:
+            self._logged_prediction_errors.add(key)
+            self.logger.log(f"Prediction failed, using measured BPM: {key}")
     
     # ----------- Alpha control -----------
     def set_smoothing_alpha_up(self, a): self.smoothing_alpha_up = float(a)
     def set_smoothing_alpha_down(self, a): self.smoothing_alpha_down = float(a)
 
+    # ----------- Receiver BPM settings (model features) -----------
+    def set_smoothing_window(self, window: int):
+        self.smoothing_window = int(window)
+        # Mirrors the receiver, which lowers the stride when the window shrinks below it
+        if self.stride > self.smoothing_window:
+            self.stride = self.smoothing_window
+
+    def set_stride(self, stride: int):
+        self.stride = int(stride)
+
 
     # ----------- Input Handling -----------
-    def register_step(self, new_bpm, instant_bpm=None):
-        """Called when a new step is detected."""
+    def register_step(self, new_bpm, instant_bpm=None, use_model=True):
+        """Called when a new step is detected. use_model=False skips the LGBM blend
+        (for BPM that is not the receiver's average, which the model was trained on)."""
         self.last_msg_time = time.time()
         self.step_count += 1
         
         # ML Prediction Hook
-        if self.prediction_model and self._warmup_done.is_set() and not self._warmup_failed:
+        if use_model and self.prediction_model and self._warmup_done.is_set() and not self._warmup_failed:
             try:
                 self.prediction_model.add_step(new_bpm, instant_bpm)
-                pred = self.prediction_model.predict_next()
+                pred = self.prediction_model.predict_next(
+                    smoothing_window=self.smoothing_window,
+                    stride=self.stride,
+                )
                 if pred: 
                     # Blending prediction
                      new_bpm = float(pred) * 0.65 + new_bpm * 0.35
-            except: pass
+            except Exception as e:
+                self._log_prediction_error(e)
 
         # Notify active mode
         mode = self._get_active_mode()
@@ -188,6 +231,15 @@ class BPM_estimation:
         return None
 
 
+    def start_music(self, bpm: float):
+        """Start the music at this tempo (the walker's pace after the first steps): it is the base now."""
+        self.player.set_BPM(bpm)
+        self.base_bpm = self._sent_bpm = bpm
+        mode = self._get_active_mode()
+        if hasattr(mode, "last_step_bpm"):
+            mode.last_step_bpm = bpm
+        self.player.start()
+
     # ----------- Main Loop -----------
     def update_bpm(self):
         """Called ~10Hz by main loop."""
@@ -196,18 +248,33 @@ class BPM_estimation:
         self.last_update_time = now_ts
         
         current_bpm = self.player.walkingBPM
-        
-        # Determine Target & Next BPM from Active Mode
+        if current_bpm != self._sent_bpm:
+            # Set directly elsewhere (startup, manual button): take it as the new base
+            self.base_bpm = current_bpm
+
         mode = self._get_active_mode()
-        target, next_bpm = mode.handle_step(now_ts, current_bpm, dt)
+
+        # Determine Target & Next BPM from Active Mode
+        target, self.base_bpm = mode.handle_step(now_ts, self.base_bpm, dt)
+        if self.tracker is not None:
+            if self.beat_log is not None:
+                self.beat_log.update(self.base_bpm)
+            self.last_strike = self.tracker.next_strike(time.perf_counter())
+        bpm = self.base_bpm
+        if self.predicted_tempo is not None and self.tracker is not None:  # after the prediction was refreshed
+            predicted = self.predicted_tempo.update(time.perf_counter(), self.tracker, self.last_strike)
+            if predicted is not None and hasattr(mode, "last_step_bpm"):
+                mode.last_step_bpm = predicted  # this step's tempo, before the foot lands (--tempo-at-pct)
 
         # Apply
         self.target_bpm = target
-        self.player.set_BPM(next_bpm)
+        self._sent_bpm = bpm
+        self.player.set_BPM(self._sent_bpm)
         
         # Logging
         if now_ts - self.last_gui_log_time > 0.1:
             try:
-                self.logger.log_data(now_ts, current_bpm, self.target_bpm, step_event=False)
+                song = current_bpm if getattr(self.player, "playing", True) else 0  # 0 = waiting for the first steps
+                self.logger.log_data(now_ts, song, self.target_bpm, step_event=False)
             except: pass
             self.last_gui_log_time = now_ts

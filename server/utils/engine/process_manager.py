@@ -14,10 +14,13 @@ class SubprocessManager:
     """
     def __init__(self, midi_path, serial_port, manual_mode, manual_bpm, smoothing_window, stride, log_callback, session_dir_callback, data_callback=None, gui_sync_callback=None, session_name=None, alpha_up=None, alpha_down=None, hybrid_mode=False, random_mode=False, random_span=None, 
                  hybrid_lock_steps=None, hybrid_unlock_time=None, hybrid_stability_threshold=None, hybrid_unlock_threshold=None, random_gamified=None,
-                 random_simple_threshold=None, random_simple_steps=None, random_simple_timeout=None, model_path=None, startup_mode=None, walk_steps=None):
+                 random_simple_threshold=None, random_simple_steps=None, random_simple_timeout=None, model_path=None,
+                 calibration_walk=False, tempo_at_pct=None,
+                 score_callback=None):
         self.log_callback = log_callback
         self.session_dir_callback = session_dir_callback
         self.data_callback = data_callback
+        self.score_callback = score_callback  # live prediction score after each step (SCORE_PACKET)
         self.gui_sync_callback = gui_sync_callback
         self.process = None
         self.running = False
@@ -77,15 +80,19 @@ class SubprocessManager:
         if model_path:
             cmd.extend(["--model-path", str(model_path)])
         
-        # Startup mode parameters
-        if startup_mode == "walk_first":
-            cmd.append("--walk-first")
-            if walk_steps is not None:
-                cmd.extend(["--walk-steps", str(walk_steps)])
+        # Tempo from the strike prediction (Kalman filter, engine/predicted_tempo.py); None = as before
+        if tempo_at_pct:
+            cmd.extend(["--tempo-at-pct", str(tempo_at_pct)])
+        # IMU calibration walk: the engine records it at a fixed tempo
+        if calibration_walk:
+            cmd.append("--calibration-walk")
         
         # Launch Process
         try:
             env = os.environ.copy()
+            # Engine output can hold non-ASCII text (emoji, check marks). On Windows the pipe
+            # defaults to the old 'charmap' code page, which cannot encode them and crashed the engine.
+            env["PYTHONIOENCODING"] = "utf-8"
             # We use bufsize=1 for line buffering
             self.process = subprocess.Popen(
                 cmd,
@@ -93,6 +100,8 @@ class SubprocessManager:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE, # Capture separately
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 bufsize=1,
                 cwd=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), # Execute INSIDE server/ folder (3 levels up from engine/)
                 env=env,
@@ -154,6 +163,15 @@ class SubprocessManager:
                          except: pass
                      continue
                 
+                # Live prediction score after each FSR step (main.py _send_score)
+                if line.startswith("SCORE_PACKET:"):
+                    if self.score_callback:
+                        try:
+                            self.score_callback(json.loads(line.split(":", 1)[1]))
+                        except Exception:
+                            pass
+                    continue
+
                 # Check for GUI Sync Packet
                 if line.startswith("GUI_SYNC:"):
                     if self.gui_sync_callback:
@@ -242,11 +260,15 @@ class SubprocessManager:
         self.send_command(f"SET_HYBRID_UNLOCK_THRESHOLD:{bpm}")
 
     def stop(self):
+        if self.process:
+            # QUIT must go out while running is still True: send_command() drops it otherwise,
+            # and the engine was killed without saving its last data (meta.json, sensor logs)
+            self.send_command("QUIT")
         self.running = False
         if self.process:
-            self.send_command("QUIT")
             try:
-                self.process.wait(timeout=2)
+                # The engine writes the sensor logs and meta.json on its way out; give it time
+                self.process.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 self.process.kill()
             self.process = None

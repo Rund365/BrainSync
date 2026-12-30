@@ -1,0 +1,43 @@
+{
+  "created": "2026-12-06T16:15:02",
+  "session": "session_2026-12-06_16-13-48",
+  "method": "gaitmap 2.6.0: gravity, PCA, forward direction sign",
+  "imus": {
+    "left": {
+      "pitch_axis": [
+        0.9879,
+        0.1528,
+        0.0257
+      ],
+      "nearest_board_axis": "+x",
+      "angle_to_board_axis_deg": 8.9,
+      "pitch_share": 0.861,
+      "up": [
+        0.1367,
+        -0.782,
+        -0.608
+      ],
+      "rotation_fit_error_dps": 0.0,
+      "seconds_used": 46.1,
+      "largest_gap_s": 0.012
+    },
+    "right": {
+      "pitch_axis": [
+        -0.9866,
+        0.1614,
+        -0.0246
+      ],
+      "nearest_board_axis": "-x",
+      "angle_to_board_axis_deg": 9.4,
+      "pitch_share": 0.833,
+      "up": [
+        0.1348,
+        0.7205,
+        -0.6802
+      ],
+      "rotation_fit_error_dps": 0.0,
+      "seconds_used": 46.1,
+      "largest_gap_s": 0.012
+    }
+  }
+}

@@ -1,0 +1,138 @@
+Session log started at 2026-12-20_13-21-10 (t=0.000)
+[00:00:00.000] DEBUG: Attempting to initialize MidiBeatSync...
+[00:00:00.000] DEBUG: MidiBeatSync initialized successfully.
+[00:00:00.000] Starting in DYNAMIC MODE
+[00:00:00.000] Run type: dynamic
+[00:00:00.000] Prediction model enabled: lgbm_model.joblib
+[00:00:00.000] Mode Activated: DynamicMode
+[00:00:00.000] Session started
+[00:00:00.000] DEBUG: Attempting to open serial port COM5...
+[00:00:00.000] Receiver on COM5 at 921600 baud
+[00:00:00.000] Receiver firmware: protocol 2 (IMU)
+[00:00:00.000] Setting smoothing window to 3
+[00:00:00.000] Smoothing window set response: ACK,WINDOW,3
+[00:00:00.000] Setting update stride to 1
+[00:00:00.000] Update stride set response: ACK,STRIDE,1
+[00:00:00.000] ACK,RESET received
+[00:00:00.000] ACK,START received
+[00:00:00.000] Session handshake completed
+[00:00:00.000] Running main loop...
+[00:00:00.000] Session timer started - music is now playing
+[00:00:00.014] IMU calibration: imu_calibration.json, from session session_2026-12-20_12-02-03, made 2026-12-20T12:03:51
+[00:00:00.129] Foot-path models: 6000 rows from foot_path_rows.npz
+[00:00:00.129] Tempo from the FSR steps and the strike prediction at (40.0, 50.0, 65.0, 80.0) % of each step (Kalman filter, engine/predicted_tempo.py)
+[00:00:00.130] Phase alignment off (output latency 30 ms, kp 1.0, dead-band 0 ms, max nudge 15%, phase reset 100 ms, start: on the step after 10 steps, standing: pause, max tempo change 5% per beat)
+[00:00:00.552] Processed: BPM=120.00
+[00:00:00.782] Processed: BPM=258.62
+[00:00:00.921] Processed: BPM=324.32
+[00:00:01.057] Processed: BPM=359.28
+[00:00:01.133] SENSORS: The right IMU is calibrated
+[00:00:01.134] SENSORS: WARNING: the right IMU sits 145 degrees off its calibration: it has moved on the shoe (or the foot was not flat on the ground). Record a new calibration walk
+[00:00:01.134] SENSORS: The left IMU is calibrated
+[00:00:01.134] SENSORS: WARNING: the left IMU sits 35 degrees off its calibration: it has moved on the shoe (or the foot was not flat on the ground). Record a new calibration walk
+[00:00:01.489] Processed: BPM=300.00
+[00:00:01.740] Processed: BPM=169.07
+[00:00:03.704] Processed: BPM=67.90
+[00:00:03.826] Processed: BPM=73.71
+[00:00:05.361] Processed: BPM=49.75
+[00:00:06.412] Processed: BPM=62.70
+[00:00:07.597] Processed: BPM=47.76
+[00:00:07.755] Processed: BPM=75.13
+[00:00:10.457] Processed: BPM=43.48
+[00:00:10.942] Processed: BPM=158.42
+[00:00:11.064] Processed: BPM=54.36
+[00:00:11.907] Processed: BPM=158.42
+[00:00:12.156] Processed: BPM=135.75
+[00:00:13.155] Processed: BPM=86.12
+[00:00:14.171] Processed: BPM=83.18
+[00:00:14.526] Processed: BPM=131.96
+[00:00:14.727] Processed: BPM=114.65
+[00:00:14.918] Processed: BPM=212.77
+[00:00:15.082] Processed: BPM=323.74
+[00:00:15.348] Processed: BPM=346.82
+[00:00:15.467] Processed: BPM=329.67
+[00:00:15.655] Processed: BPM=315.24
+[00:00:15.840] Processed: BPM=301.00
+[00:00:16.021] Processed: BPM=323.16
+[00:00:16.312] Processed: BPM=335.82
+[00:00:16.392] Processed: BPM=330.28
+[00:00:16.575] Processed: BPM=326.09
+[00:00:16.759] Processed: BPM=319.72
+[00:00:16.943] Processed: BPM=323.16
+[00:00:17.230] Processed: BPM=326.09
+[00:00:17.315] Processed: BPM=320.28
+[00:00:17.517] Processed: BPM=315.79
+[00:00:17.684] Processed: BPM=321.43
+[00:00:17.873] Processed: BPM=323.74
+[00:00:18.154] Processed: BPM=337.71
+[00:00:18.245] Processed: BPM=322.00
+[00:00:18.425] Processed: BPM=325.50
+[00:00:18.803] Processed: BPM=237.78
+[00:00:19.575] Processed: BPM=77.54
+[00:00:21.782] Processed: BPM=55.30
+[00:00:21.983] Processed: BPM=56.62
+[00:00:22.650] Processed: BPM=86.60
+[00:00:22.823] Processed: BPM=157.48
+[00:00:23.688] Processed: BPM=69.19
+[00:00:24.529] Processed: BPM=101.52
+[00:00:25.594] Processed: BPM=64.94
+[00:00:26.656] Processed: BPM=60.77
+[00:00:27.822] Processed: BPM=69.19
+[00:00:28.705] Processed: BPM=57.86
+[00:00:29.642] Processed: BPM=62.35
+[00:00:30.350] Processed: BPM=71.29
+[00:00:30.653] Processed: BPM=92.74
+[00:00:30.993] Processed: BPM=123.88
+[00:00:31.180] Processed: BPM=216.09
+[00:00:32.037] Processed: BPM=139.86
+[00:00:32.662] Processed: BPM=107.72
+[00:00:33.503] Processed: BPM=77.55
+[00:00:33.831] Processed: BPM=94.84
+[00:00:34.300] Processed: BPM=109.89
+[00:00:35.187] Processed: BPM=117.88
+[00:00:35.601] Processed: BPM=101.75
+[00:00:35.824] Processed: BPM=118.11
+[00:00:36.851] Processed: BPM=98.79
+[00:00:38.159] Processed: BPM=70.34
+[00:00:38.934] Processed: BPM=59.94
+[00:00:39.685] Processed: BPM=63.58
+[00:00:42.658] Processed: BPM=40.01
+[00:00:42.828] Processed: BPM=45.01
+[00:00:43.082] Processed: BPM=52.94
+[00:00:43.629] Processed: BPM=208.33
+[00:00:44.176] Processed: BPM=133.53
+[00:00:44.787] Processed: BPM=105.45
+[00:00:44.938] Processed: BPM=127.66
+[00:00:45.325] Processed: BPM=157.07
+[00:00:45.818] Processed: BPM=194.38
+[00:00:45.942] Processed: BPM=178.04
+[00:00:47.421] Processed: BPM=85.67
+[00:00:47.872] Processed: BPM=83.37
+[00:00:48.351] Processed: BPM=62.23
+[00:00:48.587] Processed: BPM=169.81
+[00:00:48.789] Processed: BPM=196.29
+[00:00:49.097] Processed: BPM=242.91
+[00:00:49.506] Processed: BPM=145.00
+[00:00:49.704] Processed: BPM=196.72
+[00:00:50.725] Processed: BPM=117.88
+[00:00:51.491] Processed: BPM=90.82
+[00:00:52.336] Processed: BPM=68.49
+[00:00:52.542] Processed: BPM=93.70
+[00:00:55.876] Processed: BPM=41.03
+[00:00:57.654] Processed: BPM=34.55
+[00:00:58.629] Processed: BPM=29.57
+[00:00:59.171] Processed: BPM=54.63
+[00:00:59.812] Processed: BPM=79.33
+[00:01:00.682] Processed: BPM=87.72
+[00:01:02.321] Processed: BPM=59.15
+[00:01:04.314] Processed: BPM=40.01
+[00:01:05.795] Processed: BPM=35.23
+[00:01:06.117] Processed: BPM=46.15
+[00:01:06.794] Processed: BPM=72.58
+[00:01:07.223] Processed: BPM=136.57
+[00:01:07.471] Processed: BPM=132.74
+[00:01:07.514] Session stopped by user.
+[00:01:07.514] Session ended
+[00:01:07.654] Link: IMU: 1353 received, 0 lost; LIFT: 154 received, 0 lost; STEP: 105 received, 0 lost; parse errors 0, unknown lines 0
+[00:01:07.655] Prediction: Predicted 80 ms ahead within ±30 ms: right 0% (0/71), left 6% (2/34), last 20 0%
+[00:01:07.657] Tempo: the music was 5.1 BPM from the walking pace on average, within ±2 BPM at 50% of 16 steps

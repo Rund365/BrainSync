@@ -1,0 +1,121 @@
+Session log started at 2026-12-30_18-58-55 (t=0.000)
+[00:00:00.000] DEBUG: Attempting to initialize MidiBeatSync...
+[00:00:00.000] DEBUG: MidiBeatSync initialized successfully.
+[00:00:00.000] Starting in DYNAMIC MODE
+[00:00:00.000] Run type: dynamic
+[00:00:00.000] Prediction model enabled: lgbm_model.joblib
+[00:00:00.000] Mode Activated: DynamicMode
+[00:00:00.000] Session started
+[00:00:00.000] DEBUG: Attempting to open serial port COM5...
+[00:00:00.000] Receiver on COM5 at 921600 baud
+[00:00:00.000] Receiver firmware: protocol 3 (IMU)
+[00:00:00.000] Setting smoothing window to 3
+[00:00:00.000] Smoothing window set response: ACK,WINDOW,3
+[00:00:00.000] Setting update stride to 1
+[00:00:00.000] Update stride set response: ACK,STRIDE,1
+[00:00:00.000] ACK,RESET received
+[00:00:00.000] ACK,START received
+[00:00:00.000] Session handshake completed
+[00:00:00.000] Sending CAL_WEIGHT,30000 to the receiver
+[00:00:00.000] Music starts after 10 steps, at the pace of the last 4
+[00:00:00.000] Session timer started - calibration phase
+[00:00:00.006] IMU calibration: imu_calibration.json, from session session_2026-12-30_18-34-19, made 2026-12-30T18:35:06
+[00:00:00.158] Foot-path models: 6000 rows from foot_path_rows.npz
+[00:00:00.158] Tempo from the FSR steps and the strike prediction at (40.0, 50.0, 65.0, 80.0) % of each step (Kalman filter, engine/predicted_tempo.py)
+[00:00:00.177] RECEIVER: ACK,CAL_WEIGHT
+[00:00:00.177] RECEIVER: ACK,CAL_WEIGHT,DISPATCHED
+[00:00:00.177] RECEIVER: ACK,CAL_WEIGHT,0
+[00:00:01.165] SENSORS: WARNING: The right IMU cannot measure its gyro bias: stand still for a second
+[00:00:01.165] SENSORS: WARNING: The left IMU cannot measure its gyro bias: stand still for a second
+[00:00:03.166] SENSORS: The right IMU is calibrated
+[00:00:03.166] SENSORS: The right IMU sits as in its calibration (1.8 degrees off)
+[00:00:03.168] SENSORS: The right IMU measured its gyro bias
+[00:00:03.168] SENSORS: The left IMU is calibrated
+[00:00:03.168] SENSORS: The left IMU sits as in its calibration (3.3 degrees off)
+[00:00:03.168] SENSORS: The left IMU measured its gyro bias
+[00:00:07.499] Processed: BPM=120.00
+[00:00:08.286] Processed: BPM=76.30
+[00:00:08.593] Processed: BPM=110.50
+[00:00:09.037] Processed: BPM=76.30
+[00:00:09.829] Processed: BPM=93.62
+[00:00:10.030] Processed: BPM=124.83
+[00:00:10.511] Processed: BPM=111.96
+[00:00:11.141] Processed: BPM=102.57
+[00:00:11.432] Processed: BPM=128.30
+[00:00:11.984] Music started after 10 steps at 139.3 BPM (the last 4 steps)
+[00:00:11.985] Processed: BPM=118.77
+[00:00:12.539] Processed: BPM=98.90
+[00:00:13.300] Processed: BPM=94.46
+[00:00:13.924] Processed: BPM=98.34
+[00:00:14.560] Processed: BPM=91.04
+[00:00:15.084] RECEIVER: ACK,CAL_WEIGHT,1619
+[00:00:15.304] Processed: BPM=97.02
+[00:00:15.825] Processed: BPM=93.03
+[00:00:16.452] Processed: BPM=97.48
+[00:00:17.059] Processed: BPM=96.59
+[00:00:17.652] Processed: BPM=102.22
+[00:00:18.379] Processed: BPM=97.05
+[00:00:18.796] Processed: BPM=111.83
+[00:00:19.376] Processed: BPM=103.94
+[00:00:19.962] Processed: BPM=103.02
+[00:00:20.545] Processed: BPM=102.43
+[00:00:21.203] Processed: BPM=108.53
+[00:00:21.651] Processed: BPM=107.93
+[00:00:22.199] Processed: BPM=109.90
+[00:00:22.824] Processed: BPM=98.31
+[00:00:23.299] Processed: BPM=117.25
+[00:00:23.999] Processed: BPM=104.68
+[00:00:24.449] Processed: BPM=104.20
+[00:00:24.950] Processed: BPM=119.68
+[00:00:25.392] Processed: BPM=129.89
+[00:00:25.827] Processed: BPM=140.34
+[00:00:26.347] Processed: BPM=141.14
+[00:00:26.769] Processed: BPM=120.06
+[00:00:27.159] Processed: BPM=140.66
+[00:00:27.644] Processed: BPM=132.34
+[00:00:28.081] Processed: BPM=129.06
+[00:00:28.639] Processed: BPM=140.11
+[00:00:28.954] Processed: BPM=136.07
+[00:00:29.425] Processed: BPM=133.68
+[00:00:29.850] Processed: BPM=131.45
+[00:00:30.361] Processed: BPM=125.12
+[00:00:30.946] Processed: BPM=120.67
+[00:00:31.322] Processed: BPM=130.27
+[00:00:31.775] Processed: BPM=125.80
+[00:00:32.181] Processed: BPM=148.80
+[00:00:32.586] Processed: BPM=142.45
+[00:00:33.223] Processed: BPM=122.36
+[00:00:33.484] Processed: BPM=145.16
+[00:00:33.907] Processed: BPM=150.25
+[00:00:34.324] Processed: BPM=138.19
+[00:00:34.721] Processed: BPM=157.03
+[00:00:35.215] Processed: BPM=147.01
+[00:00:35.545] Processed: BPM=146.77
+[00:00:35.937] Processed: BPM=143.08
+[00:00:36.409] Processed: BPM=131.70
+[00:00:36.844] Processed: BPM=133.28
+[00:00:37.387] Processed: BPM=144.10
+[00:00:37.720] Processed: BPM=129.42
+[00:00:38.105] Processed: BPM=155.93
+[00:00:38.499] Processed: BPM=149.97
+[00:00:38.954] Processed: BPM=135.35
+[00:00:39.431] Processed: BPM=152.96
+[00:00:39.761] Processed: BPM=142.40
+[00:00:40.140] Processed: BPM=150.05
+[00:00:40.475] Processed: BPM=180.60
+[00:00:40.785] Processed: BPM=181.27
+[00:00:41.187] Processed: BPM=193.13
+[00:00:41.391] Processed: BPM=188.27
+[00:00:41.843] Processed: BPM=140.85
+[00:00:42.520] Processed: BPM=127.81
+[00:00:43.222] Processed: BPM=86.49
+[00:00:44.098] Processed: BPM=80.73
+[00:00:44.774] Processed: BPM=76.74
+[00:00:45.630] Processed: BPM=72.03
+[00:00:46.607] Processed: BPM=63.08
+[00:00:47.484] Processed: BPM=67.89
+[00:00:49.790] Session stopped by user.
+[00:00:49.790] Session ended
+[00:00:49.921] Link: IMU: 997 received, 1 lost; LIFT: 78 received, 0 lost; STEP: 79 received, 0 lost; parse errors 0, unknown lines 0
+[00:00:49.922] Prediction: Predicted 80 ms ahead within ±30 ms: right 46% (19/41), left 82% (31/38), last 20 55%
+[00:00:49.922] Tempo: the music was 3.5 BPM from the walking pace on average, within ±2 BPM at 34% of 65 steps

@@ -524,6 +524,103 @@ class LivePlotter:
         self.line_walker.set_data(t, w_final)
 
 
+# ==================================================================================
+# LIVE ACCURACY PLOTTER
+# Second live panel under the BPM trace: accuracy of every step, in %.
+#   tempo:      100 * (1 - |song BPM - walking BPM| / walking BPM)        (OURS, step_accuracy_plot.py)
+#   prediction: 100 * (1 - |predicted - FSR strike| / step time), the prediction the app had 80 ms
+#               before the strike (engine/prediction_score.py; OURS %, prediction_accuracy_plot.py)
+# ==================================================================================
+
+class LiveAccuracyPlotter:
+    TEMPO_COLOR = "#1f77b4"  # same blue as the walker line above
+    PRED_COLOR = "#8b5cf6"
+    MISS_COLOR = "#ef4444"
+
+    def __init__(self, ax, theme_colors):
+        self.ax = ax
+        self.P = theme_colors
+        self.tempo = []  # (seconds, %)
+        self.pred = []   # (seconds, % or None for no prediction in time)
+        self._last_strike_s = None
+        self.line_tempo, = ax.plot([], [], color=self.TEMPO_COLOR, lw=1.2, marker="o", ms=3, label="Tempo")
+        self.line_pred, = ax.plot([], [], color=self.PRED_COLOR, lw=1.2, marker="o", ms=3,
+                                  label="Prediction")
+        self.scat_miss = ax.scatter([], [], marker="x", color=self.MISS_COLOR, s=25, zorder=5,
+                                    label="No prediction")
+        self.style()
+        ax.legend(facecolor=self.P["card_bg"], labelcolor=self.P.get("text_sub", "white"), frameon=False,
+                  fontsize=7, loc="lower right", bbox_to_anchor=(1.0, 1.0), ncol=3, borderaxespad=0.2)
+
+    def style(self):
+        P, ax = self.P, self.ax
+        ax.set_facecolor(P.get("plot_bg", P["card_bg"]))
+        ax.set_title("STEP ACCURACY (%)", color=P["text_sub"], fontsize=9, fontweight="bold", loc="left", pad=6)
+        ax.set_ylabel("%", color=P["text_sub"], fontsize=8)
+        for side in ["top", "right", "left"]:
+            ax.spines[side].set_visible(False)
+        ax.spines["bottom"].set_color(P["border"])
+        ax.tick_params(axis="x", colors=P["text_sub"], labelsize=8)
+        ax.tick_params(axis="y", colors=P["text_sub"], labelsize=8)
+        ax.yaxis.grid(True, color=P["border"], ls="--", alpha=0.5)
+        ax.set_xlabel("Time (s)", color=P["text_sub"], fontsize=8)
+        ax.set_ylim(80, 101)
+
+    def reset(self):
+        self.tempo, self.pred, self._last_strike_s = [], [], None
+        self.line_tempo.set_data([], [])
+        self.line_pred.set_data([], [])
+        self.scat_miss.set_offsets(np.empty((0, 2)))
+        self.ax.set_ylim(80, 101)
+
+    def add_tempo(self, seconds, song_bpm, walking_bpm):
+        """One step's tempo accuracy (from a DATA_PACKET step). Returns the % or None."""
+        try:
+            song, walk = float(song_bpm), float(walking_bpm)
+        except (TypeError, ValueError):
+            return None
+        if song <= 0 or walk <= 0:
+            return None
+        pct = max(0.0, min(100.0, 100.0 * (1.0 - abs(song - walk) / walk)))
+        self.tempo.append((seconds, pct))
+        return pct
+
+    def add_score(self, seconds, packet):
+        """One FSR step's prediction result (a SCORE_PACKET). Returns the % or None."""
+        strike_s = packet.get("strike_s")
+        step_ms = (strike_s - self._last_strike_s) * 1000 if (strike_s is not None and self._last_strike_s) else None
+        self._last_strike_s = strike_s
+        err = packet.get("err")
+        pct = None
+        if err is not None and step_ms and step_ms > 0:
+            pct = max(0.0, min(100.0, 100.0 * (1.0 - abs(err) / step_ms)))
+        self.pred.append((seconds, pct if err is not None else None))
+        return pct
+
+    @staticmethod
+    def mean_last(points, n=20):
+        vals = [p for _, p in points[-n:] if p is not None]
+        return sum(vals) / len(vals) if vals else None
+
+    @staticmethod
+    def mean_all(points):
+        vals = [p for _, p in points if p is not None]
+        return sum(vals) / len(vals) if vals else None
+
+    def update(self, x_min=None):
+        """Redraws from the stored points; x_min hides what scrolled out of the BPM panel's window."""
+        tempo = [(t, p) for t, p in self.tempo if x_min is None or t >= x_min]
+        pred = [(t, p) for t, p in self.pred if x_min is None or t >= x_min]
+        self.line_tempo.set_data([t for t, _ in tempo], [p for _, p in tempo])
+        hits = [(t, p) for t, p in pred if p is not None]
+        self.line_pred.set_data([t for t, _ in hits], [p for _, p in hits])
+        lows = [p for _, p in tempo] + [p for _, p in hits]
+        y_min = min(80.0, (min(lows) // 5) * 5) if lows else 80.0
+        self.ax.set_ylim(max(0.0, y_min), 101)
+        misses = [(t, y_min + 1) for t, p in pred if p is None]
+        self.scat_miss.set_offsets(np.array(misses) if misses else np.empty((0, 2)))
+
+
 if __name__ == "__main__":
     try:
         df, folder = load_latest_csv()

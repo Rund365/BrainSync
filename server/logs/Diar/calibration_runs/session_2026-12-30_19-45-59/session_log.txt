@@ -1,0 +1,40 @@
+Session log started at 2026-12-30_19-45-59 (t=0.000)
+[00:00:00.000] DEBUG: Attempting to initialize MidiBeatSync...
+[00:00:00.000] DEBUG: MidiBeatSync initialized successfully.
+[00:00:00.000] Starting in MANUAL MODE.
+[00:00:00.000] Using default song BPM: 120.0
+[00:00:00.000] Run type: manual
+[00:00:00.000] Prediction model enabled: lgbm_model.joblib
+[00:00:00.000] Mode Activated: ManualMode
+[00:00:00.000] Session started
+[00:00:00.000] DEBUG: Attempting to open serial port COM5...
+[00:00:00.000] Receiver on COM5 at 921600 baud
+[00:00:00.000] Receiver firmware: protocol 3 (IMU)
+[00:00:00.000] Setting smoothing window to 3
+[00:00:00.000] Smoothing window set response: ACK,WINDOW,3
+[00:00:00.000] Setting update stride to 1
+[00:00:00.000] Update stride set response: ACK,STRIDE,1
+[00:00:00.000] ACK,RESET received
+[00:00:00.000] ACK,START received
+[00:00:00.000] Session handshake completed
+[00:00:00.000] Sending CAL_WEIGHT,30000 to the receiver
+[00:00:00.000] Running main loop...
+[00:00:00.000] Session timer started - music is now playing
+[00:00:00.005] IMU calibration: imu_calibration.json, from session session_2026-12-30_18-34-19, made 2026-12-30T18:35:06
+[00:00:00.133] Foot-path models: 6000 rows from foot_path_rows.npz
+[00:00:00.133] Tempo from the FSR steps and the strike prediction at (40.0, 50.0, 65.0, 80.0) % of each step (Kalman filter, engine/predicted_tempo.py)
+[00:00:00.152] RECEIVER: ACK,CAL_WEIGHT
+[00:00:00.152] RECEIVER: ACK,CAL_WEIGHT,DISPATCHED
+[00:00:00.152] RECEIVER: ACK,CAL_WEIGHT,0
+[00:00:01.136] SENSORS: The right IMU is calibrated
+[00:00:01.136] SENSORS: The right IMU sits as in its calibration (7.5 degrees off)
+[00:00:01.136] SENSORS: The left IMU is calibrated
+[00:00:01.138] SENSORS: The left IMU sits as in its calibration (4.4 degrees off)
+[00:00:01.904] Processed: BPM=120.00
+[00:00:03.241] Processed: BPM=44.88
+[00:00:03.275] Session stopped by user.
+[00:00:03.275] Session ended
+[00:00:03.275] Calibration walk recorded. The GUI calibrates from it now; from the command line run: python utils/analysis/calibrate_imus.py "C:\Users\Rund\Desktop\computer science\BrainSync Project\BrainSync\server\logs\Diar\calibration_runs\session_2026-12-30_19-45-59"
+[00:00:03.398] Link: IMU: 67 received, 0 lost; LIFT: 2 received, 0 lost; STEP: 2 received, 0 lost; parse errors 0, unknown lines 0
+[00:00:03.399] Prediction: Predicted 80 ms ahead within ±30 ms: right 100% (1/1), left 0% (0/1), last 20 50%
+[00:00:03.400] Tempo: no steps scored yet

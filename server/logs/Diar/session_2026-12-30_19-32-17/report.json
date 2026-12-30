@@ -1,0 +1,305 @@
+{
+  "session": "C:\\Users\\Rund\\Desktop\\computer science\\BrainSync Project\\BrainSync\\server\\logs\\Diar\\session_2026-12-30_19-32-17",
+  "latency_ms": 30.0,
+  "receiver_protocol": 3,
+  "steps": 169,
+  "beats": 181,
+  "duration_s": 110.99064099998213,
+  "link": "IMU: 2245 received, 0 lost; LIFT: 185 received, 0 lost; STEP: 169 received, 0 lost; parse errors 0, unknown lines 0",
+  "sensor_health": {
+    "open_problems": [],
+    "mount_tilt_deg": {
+      "right": 2.2,
+      "left": 1.4
+    },
+    "log": [
+      [
+        1447350.084,
+        "The right IMU is calibrated"
+      ],
+      [
+        1447350.084,
+        "The right IMU sits as in its calibration (2.2 degrees off)"
+      ],
+      [
+        1447350.084,
+        "WARNING: The left IMU cannot measure its gyro bias: stand still for a second"
+      ],
+      [
+        1447351.085,
+        "The left IMU is calibrated"
+      ],
+      [
+        1447351.085,
+        "The left IMU sits as in its calibration (1.4 degrees off)"
+      ],
+      [
+        1447351.085,
+        "The left IMU measured its gyro bias"
+      ]
+    ]
+  },
+  "tracking": {
+    "calibration": {
+      "right": {
+        "gyro_bias_dps": [
+          1.06,
+          0.401,
+          -0.29
+        ],
+        "bias_std_dps": [
+          1.954,
+          1.329,
+          0.917
+        ],
+        "up": [
+          0.0917,
+          -0.7934,
+          -0.6018
+        ],
+        "up_source": "given",
+        "standing_acc_ms2": [
+          0.5906,
+          -8.1204,
+          -6.3822
+        ],
+        "g_level_ms2": 10.345,
+        "rejected_windows": 1,
+        "pitch_axis": [
+          0.9829,
+          0.169,
+          -0.073
+        ],
+        "still_samples": 100,
+        "swing_samples": 11125
+      },
+      "left": {
+        "gyro_bias_dps": [
+          -1.054,
+          0.236,
+          0.144
+        ],
+        "bias_std_dps": [
+          0.961,
+          0.582,
+          0.509
+        ],
+        "up": [
+          0.1774,
+          0.715,
+          -0.6763
+        ],
+        "up_source": "given",
+        "standing_acc_ms2": [
+          1.5354,
+          7.1678,
+          -6.6976
+        ],
+        "g_level_ms2": 9.929,
+        "rejected_windows": 2,
+        "pitch_axis": [
+          -0.9506,
+          0.3023,
+          0.0702
+        ],
+        "still_samples": 150,
+        "swing_samples": 11075
+      }
+    },
+    "fsr_delay_ms": {
+      "right": 34.7,
+      "left": 37.1
+    },
+    "predictor": {
+      "step_ms": {
+        "right": 603.3,
+        "left": 515.9
+      },
+      "to_delay_ms": {
+        "right": 520.2,
+        "left": 455.4
+      },
+      "ms_delay_ms": {
+        "right": 150.0,
+        "left": 138.9
+      },
+      "rise_delay_ms": {
+        "right": 620.0,
+        "left": 565.4
+      },
+      "top_delay_ms": {
+        "right": 385.0,
+        "left": 320.3
+      },
+      "fall_delay_ms": {
+        "right": 415.0,
+        "left": 355.4
+      },
+      "sigma_ms": {
+        "B0": 56.0,
+        "B1": 45.5,
+        "B2": 66.6,
+        "B3": 45.0,
+        "B4": 41.8,
+        "B5": 56.6,
+        "B8": 37.5,
+        "B8E": 128.8
+      },
+      "path_rows": {
+        "B8": 3000,
+        "B8E": 3000
+      }
+    },
+    "clock": {
+      "offset_s": 1447185.929936674,
+      "drift_ppm": -34.82726595014166,
+      "ref_sender_s": 274.044694
+    },
+    "prediction_score": {
+      "right": {
+        "steps": 72,
+        "hits": 58,
+        "percent": 80.6
+      },
+      "left": {
+        "steps": 97,
+        "hits": 64,
+        "percent": 66.0
+      },
+      "both": {
+        "steps": 169,
+        "hits": 122,
+        "percent": 72.2
+      },
+      "recent_percent": 55.0,
+      "lead_ms": 80,
+      "tolerance_ms": 30
+    }
+  },
+  "beat_vs_estimated_contact_ms": {
+    "n": 169,
+    "median_abs": 210.93000005930662,
+    "mean": 129.57558582382575,
+    "sd": 685.8866496711482,
+    "within30": 2.366863905325444,
+    "within50": 3.5502958579881656
+  },
+  "prediction": {
+    "400ms_ahead": {
+      "fused": {
+        "n": 136,
+        "median_abs": 32.88000000000579,
+        "mean": -43.67650735294211,
+        "sd": 91.3181716293124,
+        "within30": 46.32352941176471,
+        "within50": 59.55882352941176
+      },
+      "B0": {
+        "n": 123,
+        "median_abs": 24.225000000001273,
+        "mean": 2.5476504065044154,
+        "sd": 71.31173000855186,
+        "within30": 61.78861788617886,
+        "within50": 72.35772357723577
+      },
+      "B1": {
+        "n": 23,
+        "median_abs": 69.72300000001042,
+        "mean": -33.60634782608777,
+        "sd": 81.72042089082993,
+        "within30": 17.391304347826086,
+        "within50": 39.130434782608695
+      },
+      "B2": {
+        "n": 0
+      },
+      "missed": 8
+    },
+    "200ms_ahead": {
+      "fused": {
+        "n": 153,
+        "median_abs": 15.505999999987807,
+        "mean": 2.567032679737763,
+        "sd": 40.54197778731705,
+        "within30": 77.77777777777779,
+        "within50": 84.31372549019608
+      },
+      "B0": {
+        "n": 143,
+        "median_abs": 22.919999999999163,
+        "mean": 7.403846153847171,
+        "sd": 71.88711883362659,
+        "within30": 60.83916083916085,
+        "within50": 72.72727272727273
+      },
+      "B1": {
+        "n": 141,
+        "median_abs": 20.40000000002351,
+        "mean": 0.29025531915003705,
+        "sd": 49.21906907880741,
+        "within30": 63.12056737588653,
+        "within50": 78.72340425531915
+      },
+      "B2": {
+        "n": 2,
+        "median_abs": 203.50949999999557,
+        "mean": -203.50949999999557,
+        "sd": 8.382500000010396,
+        "within30": 0.0,
+        "within50": 0.0
+      },
+      "missed": 13
+    },
+    "100ms_ahead": {
+      "fused": {
+        "n": 157,
+        "median_abs": 17.232999999976073,
+        "mean": 14.495917197452208,
+        "sd": 36.004707697489806,
+        "within30": 75.79617834394905,
+        "within50": 85.98726114649682
+      },
+      "B0": {
+        "n": 144,
+        "median_abs": 23.57250000000022,
+        "mean": 9.020236111112073,
+        "sd": 74.1989831838248,
+        "within30": 60.416666666666664,
+        "within50": 72.22222222222221
+      },
+      "B1": {
+        "n": 142,
+        "median_abs": 20.94500000001176,
+        "mean": -0.05007042253409131,
+        "sd": 49.2116615333016,
+        "within30": 62.676056338028175,
+        "within50": 78.87323943661971
+      },
+      "B2": {
+        "n": 15,
+        "median_abs": 86.74000000002025,
+        "mean": -77.00626666666419,
+        "sd": 82.62770544272489,
+        "within30": 26.666666666666668,
+        "within50": 33.33333333333333
+      },
+      "missed": 10
+    }
+  },
+  "imu": {
+    "lines": 11225,
+    "rate_hz": 100.23912903754649,
+    "valid_right_pct": 100.0,
+    "valid_left_pct": 100.0
+  },
+  "event_lead_s": {
+    "right_TO": 0.45741749999999115,
+    "right_MS": 0.10953249999998604,
+    "left_TO": 0.4603659999999934,
+    "left_MS": 0.16918850000000418
+  },
+  "calibrated": {
+    "right": true,
+    "left": true
+  }
+}
