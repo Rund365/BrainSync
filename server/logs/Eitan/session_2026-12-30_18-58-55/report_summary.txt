@@ -1,0 +1,17 @@
+Session C:\Users\Rund\Desktop\computer science\BrainSync Project\BrainSync\server\logs\Eitan\session_2026-12-30_18-58-55
+  79 steps, 75 beats, 42 s, receiver protocol 3
+  Link: IMU: 997 received, 1 lost; LIFT: 78 received, 0 lost; STEP: 79 received, 0 lost; parse errors 0, unknown lines 0
+  IMU: 101 lines/s, valid right 100%, left 100%, calibrated {'right': True, 'left': True}
+  Beat vs estimated contact: median 172 ms, 5% within ±30 ms, 6% within ±50 ms, mean +277 ms
+  Prediction 400ms_ahead: median error (ms) fused 56, B0 46, B1 159; missed 0
+  Prediction 200ms_ahead: median error (ms) fused 32, B0 43, B1 44, B2 216; missed 0
+  Prediction 100ms_ahead: median error (ms) fused 23, B0 43, B1 46, B2 174; missed 1
+  Sensors: WARNING: The right IMU cannot measure its gyro bias: stand still for a second
+  Sensors: WARNING: The left IMU cannot measure its gyro bias: stand still for a second
+  Sensors: The right IMU is calibrated
+  Sensors: The right IMU sits as in its calibration (1.8 degrees off)
+  Sensors: The right IMU measured its gyro bias
+  Sensors: The left IMU is calibrated
+  Sensors: The left IMU sits as in its calibration (3.3 degrees off)
+  Sensors: The left IMU measured its gyro bias
+Report: C:\Users\Rund\Desktop\computer science\BrainSync Project\BrainSync\server\logs\Eitan\session_2026-12-30_18-58-55\report.png

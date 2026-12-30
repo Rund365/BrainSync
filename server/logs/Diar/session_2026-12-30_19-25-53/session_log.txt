@@ -1,0 +1,212 @@
+Session log started at 2026-12-30_19-25-53 (t=0.000)
+[00:00:00.000] DEBUG: Attempting to initialize MidiBeatSync...
+[00:00:00.000] DEBUG: MidiBeatSync initialized successfully.
+[00:00:00.000] Starting in DYNAMIC MODE
+[00:00:00.000] Run type: dynamic
+[00:00:00.000] Prediction model enabled: lgbm_model.joblib
+[00:00:00.000] Mode Activated: DynamicMode
+[00:00:00.000] Session started
+[00:00:00.000] DEBUG: Attempting to open serial port COM5...
+[00:00:00.000] Receiver on COM5 at 921600 baud
+[00:00:00.000] Receiver firmware: protocol 3 (IMU)
+[00:00:00.000] Setting smoothing window to 3
+[00:00:00.000] Smoothing window set response: ACK,WINDOW,3
+[00:00:00.000] Setting update stride to 1
+[00:00:00.000] Update stride set response: ACK,STRIDE,1
+[00:00:00.000] ACK,RESET received
+[00:00:00.000] ACK,START received
+[00:00:00.000] Session handshake completed
+[00:00:00.000] Sending CAL_WEIGHT,30000 to the receiver
+[00:00:00.000] Music starts after 10 steps, at the pace of the last 4
+[00:00:00.000] Session timer started - calibration phase
+[00:00:00.013] IMU calibration: imu_calibration.json, from session session_2026-12-30_18-34-19, made 2026-12-30T18:35:06
+[00:00:00.130] Foot-path models: 6000 rows from foot_path_rows.npz
+[00:00:00.130] Tempo from the FSR steps and the strike prediction at (40.0, 50.0, 65.0, 80.0) % of each step (Kalman filter, engine/predicted_tempo.py)
+[00:00:00.155] RECEIVER: ACK,CAL_WEIGHT
+[00:00:00.155] RECEIVER: ACK,CAL_WEIGHT,DISPATCHED
+[00:00:00.155] RECEIVER: ACK,CAL_WEIGHT,0
+[00:00:01.141] SENSORS: The right IMU is calibrated
+[00:00:01.141] SENSORS: The right IMU sits as in its calibration (2.3 degrees off)
+[00:00:01.141] SENSORS: The left IMU is calibrated
+[00:00:01.141] SENSORS: The left IMU sits as in its calibration (1.3 degrees off)
+[00:00:03.330] Processed: BPM=120.00
+[00:00:04.281] Processed: BPM=63.29
+[00:00:05.031] Processed: BPM=79.95
+[00:00:05.736] Processed: BPM=83.57
+[00:00:06.510] Processed: BPM=88.55
+[00:00:07.080] Processed: BPM=88.90
+[00:00:07.729] Processed: BPM=91.79
+[00:00:08.393] Processed: BPM=90.44
+[00:00:09.152] Processed: BPM=81.73
+[00:00:09.916] Music started after 10 steps at 88.2 BPM (the last 4 steps)
+[00:00:09.917] Processed: BPM=87.87
+[00:00:10.511] Processed: BPM=86.20
+[00:00:10.983] RECEIVER: ACK,CAL_WEIGHT,1432
+[00:00:11.183] Processed: BPM=89.24
+[00:00:11.845] Processed: BPM=90.14
+[00:00:12.541] Processed: BPM=86.76
+[00:00:13.295] Processed: BPM=91.65
+[00:00:13.885] Processed: BPM=87.41
+[00:00:14.491] Processed: BPM=96.99
+[00:00:15.086] Processed: BPM=101.15
+[00:00:15.706] Processed: BPM=96.28
+[00:00:16.408] Processed: BPM=99.74
+[00:00:16.858] Processed: BPM=107.11
+[00:00:17.414] Processed: BPM=107.58
+[00:00:17.958] Processed: BPM=109.39
+[00:00:18.544] Processed: BPM=103.65
+[00:00:19.250] Processed: BPM=102.47
+[00:00:19.683] Processed: BPM=107.86
+[00:00:20.255] Processed: BPM=105.01
+[00:00:20.793] Processed: BPM=109.89
+[00:00:21.376] Processed: BPM=105.01
+[00:00:22.057] Processed: BPM=102.41
+[00:00:22.496] Processed: BPM=110.34
+[00:00:23.012] Processed: BPM=115.16
+[00:00:23.586] Processed: BPM=107.60
+[00:00:24.134] Processed: BPM=106.73
+[00:00:24.834] Processed: BPM=104.09
+[00:00:25.240] Processed: BPM=112.41
+[00:00:25.786] Processed: BPM=112.25
+[00:00:26.356] Processed: BPM=106.87
+[00:00:26.883] Processed: BPM=112.73
+[00:00:27.558] Processed: BPM=108.79
+[00:00:27.952] Processed: BPM=115.16
+[00:00:28.470] Processed: BPM=114.88
+[00:00:29.032] Processed: BPM=108.63
+[00:00:29.557] Processed: BPM=112.14
+[00:00:30.207] Processed: BPM=111.79
+[00:00:30.622] Processed: BPM=113.64
+[00:00:31.137] Processed: BPM=117.13
+[00:00:31.694] Processed: BPM=108.21
+[00:00:32.237] Processed: BPM=110.76
+[00:00:32.875] Processed: BPM=114.71
+[00:00:33.299] Processed: BPM=111.84
+[00:00:33.843] Processed: BPM=111.76
+[00:00:34.378] Processed: BPM=111.36
+[00:00:34.884] Processed: BPM=116.02
+[00:00:35.492] Processed: BPM=119.20
+[00:00:35.950] Processed: BPM=107.35
+[00:00:36.493] Processed: BPM=111.48
+[00:00:37.001] Processed: BPM=117.00
+[00:00:37.543] Processed: BPM=111.66
+[00:00:38.164] Processed: BPM=114.85
+[00:00:38.589] Processed: BPM=113.00
+[00:00:39.085] Processed: BPM=118.31
+[00:00:39.581] Processed: BPM=122.94
+[00:00:40.132] Processed: BPM=109.70
+[00:00:40.766] Processed: BPM=113.15
+[00:00:41.159] Processed: BPM=117.93
+[00:00:41.680] Processed: BPM=117.58
+[00:00:42.197] Processed: BPM=114.80
+[00:00:42.718] Processed: BPM=114.89
+[00:00:43.343] Processed: BPM=115.97
+[00:00:43.719] Processed: BPM=122.72
+[00:00:44.266] Processed: BPM=116.86
+[00:00:44.747] Processed: BPM=116.49
+[00:00:45.284] Processed: BPM=113.07
+[00:00:45.896] Processed: BPM=117.96
+[00:00:46.304] Processed: BPM=117.89
+[00:00:46.809] Processed: BPM=116.73
+[00:00:47.332] Processed: BPM=116.04
+[00:00:47.810] Processed: BPM=122.44
+[00:00:48.454] Processed: BPM=115.70
+[00:00:48.829] Processed: BPM=120.31
+[00:00:49.360] Processed: BPM=116.31
+[00:00:49.842] Processed: BPM=119.65
+[00:00:50.333] Processed: BPM=125.24
+[00:00:50.966] Processed: BPM=115.48
+[00:00:51.342] Processed: BPM=122.27
+[00:00:51.854] Processed: BPM=116.50
+[00:00:52.346] Processed: BPM=121.09
+[00:00:52.816] Processed: BPM=125.86
+[00:00:53.441] Processed: BPM=119.60
+[00:00:53.805] Processed: BPM=122.45
+[00:00:54.315] Processed: BPM=120.05
+[00:00:54.833] Processed: BPM=116.67
+[00:00:55.294] Processed: BPM=126.78
+[00:00:55.892] Processed: BPM=122.44
+[00:00:56.283] Processed: BPM=122.81
+[00:00:56.710] Processed: BPM=132.18
+[00:00:57.267] Processed: BPM=111.89
+[00:00:57.757] Processed: BPM=117.64
+[00:00:58.353] Processed: BPM=126.43
+[00:00:58.732] Processed: BPM=120.75
+[00:00:59.208] Processed: BPM=125.83
+[00:00:59.706] Processed: BPM=119.93
+[00:01:00.199] Processed: BPM=122.41
+[00:01:00.779] Processed: BPM=126.82
+[00:01:01.180] Processed: BPM=119.89
+[00:01:01.652] Processed: BPM=123.31
+[00:01:02.137] Processed: BPM=125.48
+[00:01:02.644] Processed: BPM=118.03
+[00:01:03.231] Processed: BPM=126.49
+[00:01:03.592] Processed: BPM=124.90
+[00:01:04.084] Processed: BPM=124.59
+[00:01:04.551] Processed: BPM=124.84
+[00:01:05.065] Processed: BPM=118.57
+[00:01:05.665] Processed: BPM=122.61
+[00:01:06.036] Processed: BPM=123.55
+[00:01:06.503] Processed: BPM=125.54
+[00:01:06.988] Processed: BPM=125.78
+[00:01:07.496] Processed: BPM=117.16
+[00:01:08.075] Processed: BPM=128.11
+[00:01:08.429] Processed: BPM=127.81
+[00:01:08.950] Processed: BPM=117.72
+[00:01:09.430] Processed: BPM=122.61
+[00:01:09.920] Processed: BPM=123.77
+[00:01:10.536] Processed: BPM=121.55
+[00:01:10.917] Processed: BPM=120.01
+[00:01:11.411] Processed: BPM=118.42
+[00:01:11.887] Processed: BPM=124.92
+[00:01:12.352] Processed: BPM=126.70
+[00:01:12.990] Processed: BPM=122.41
+[00:01:13.330] Processed: BPM=123.96
+[00:01:13.845] Processed: BPM=119.53
+[00:01:14.286] Processed: BPM=130.28
+[00:01:14.756] Processed: BPM=130.64
+[00:01:15.358] Processed: BPM=121.81
+[00:01:15.711] Processed: BPM=131.99
+[00:01:16.187] Processed: BPM=123.35
+[00:01:16.664] Processed: BPM=126.19
+[00:01:17.130] Processed: BPM=127.09
+[00:01:17.737] Processed: BPM=122.93
+[00:01:18.087] Processed: BPM=127.74
+[00:01:18.549] Processed: BPM=130.66
+[00:01:19.039] Processed: BPM=122.48
+[00:01:19.481] Processed: BPM=134.52
+[00:01:20.102] Processed: BPM=123.78
+[00:01:20.441] Processed: BPM=127.96
+[00:01:21.383] Processed: BPM=95.19
+[00:01:22.281] Processed: BPM=78.19
+[00:01:22.788] Processed: BPM=121.86
+[00:01:23.344] Processed: BPM=129.34
+[00:01:23.732] Processed: BPM=122.73
+[00:01:24.255] Processed: BPM=114.76
+[00:01:25.258] Processed: BPM=89.11
+[00:01:26.271] Processed: BPM=71.09
+[00:01:27.335] Processed: BPM=58.56
+[00:01:27.830] Processed: BPM=120.26
+[00:01:28.337] Processed: BPM=117.50
+[00:01:28.859] Processed: BPM=116.55
+[00:01:29.481] Processed: BPM=116.67
+[00:01:30.397] Processed: BPM=87.46
+[00:01:31.415] Processed: BPM=70.62
+[00:01:32.363] Processed: BPM=60.14
+[00:01:32.978] Processed: BPM=122.00
+[00:01:33.379] Processed: BPM=116.51
+[00:01:34.518] Processed: BPM=83.49
+[00:01:35.030] Processed: BPM=118.29
+[00:01:35.574] Processed: BPM=111.61
+[00:01:36.191] Processed: BPM=116.61
+[00:01:36.665] Processed: BPM=105.83
+[00:01:37.866] Processed: BPM=78.36
+[00:01:38.981] Processed: BPM=103.84
+[00:01:40.150] Processed: BPM=57.76
+[00:01:40.663] Processed: BPM=70.60
+[00:01:47.501] Processed: BPM=21.46
+[00:01:48.621] Session stopped by user.
+[00:01:48.621] Session ended
+[00:01:48.738] Link: IMU: 2174 received, 0 lost; LIFT: 183 received, 0 lost; STEP: 174 received, 0 lost; parse errors 0, unknown lines 0
+[00:01:48.738] Prediction: Predicted 80 ms ahead within ±30 ms: right 85% (69/81), left 81% (75/93), last 20 70%
+[00:01:48.741] Tempo: the music was 4.9 BPM from the walking pace on average, within ±2 BPM at 61% of 159 steps

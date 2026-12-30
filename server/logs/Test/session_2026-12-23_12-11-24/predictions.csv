@@ -1,0 +1,4 @@
+pc_t_made,sender_s_made,foot,strike_number,predicted_sender_s,predicted_contact_pc_t,sigma_ms,method,b0_sender_s,b1_sender_s,b2_sender_s
+816111.501225,127.9488,2,17,128.4846,816112.036601,40.0,B0,128.4846,,
+816112.167684,128.6151,2,19,129.1522,816112.704377,40.0,B0,129.1522,,
+816112.802090,129.2490,2,21,129.7765,816113.329176,40.0,B0,129.7765,,

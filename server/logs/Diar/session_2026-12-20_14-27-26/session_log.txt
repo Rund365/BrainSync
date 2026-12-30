@@ -1,0 +1,52 @@
+Session log started at 2026-12-20_14-27-26 (t=0.000)
+[00:00:00.000] DEBUG: Attempting to initialize MidiBeatSync...
+[00:00:00.000] DEBUG: MidiBeatSync initialized successfully.
+[00:00:00.000] Starting in DYNAMIC MODE
+[00:00:00.000] Run type: dynamic
+[00:00:00.000] Prediction model enabled: lgbm_model.joblib
+[00:00:00.000] Mode Activated: DynamicMode
+[00:00:00.000] Session started
+[00:00:00.000] DEBUG: Attempting to open serial port COM5...
+[00:00:00.000] Receiver on COM5 at 921600 baud
+[00:00:00.000] Receiver firmware: protocol 2 (IMU)
+[00:00:00.000] Setting smoothing window to 3
+[00:00:00.000] Smoothing window set response: ACK,WINDOW,3
+[00:00:00.000] Setting update stride to 1
+[00:00:00.000] Update stride set response: ACK,STRIDE,1
+[00:00:00.000] ACK,RESET received
+[00:00:00.000] ACK,START received
+[00:00:00.000] Session handshake completed
+[00:00:00.000] Running main loop...
+[00:00:00.000] Session timer started - music is now playing
+[00:00:00.011] IMU calibration: imu_calibration.json, from session session_2026-12-20_13-58-37, made 2026-12-20T14:00:12
+[00:00:00.130] Foot-path models: 6000 rows from foot_path_rows.npz
+[00:00:00.131] Tempo from the FSR steps and the strike prediction at (40.0, 50.0, 65.0, 80.0) % of each step (Kalman filter, engine/predicted_tempo.py)
+[00:00:00.131] Phase alignment off (output latency 30 ms, kp 1.0, dead-band 0 ms, max nudge 15%, phase reset 100 ms, start: on the step after 10 steps, standing: pause, max tempo change 5% per beat)
+[00:00:01.134] SENSORS: WARNING: The right IMU cannot measure its gyro bias: stand still for a second
+[00:00:01.134] SENSORS: The left IMU is calibrated
+[00:00:01.134] SENSORS: The left IMU sits as in its calibration (1.1 degrees off)
+[00:00:01.230] Processed: BPM=120.00
+[00:00:01.386] Processed: BPM=384.62
+[00:00:02.245] Processed: BPM=70.28
+[00:00:03.980] Processed: BPM=65.43
+[00:00:05.631] Processed: BPM=43.54
+[00:00:07.175] Processed: BPM=36.47
+[00:00:09.013] Processed: BPM=35.78
+[00:00:10.668] Processed: BPM=34.97
+[00:00:12.274] Processed: BPM=35.31
+[00:00:14.017] Processed: BPM=36.82
+[00:00:14.144] SENSORS: The right IMU is calibrated
+[00:00:14.145] SENSORS: The right IMU sits as in its calibration (2.6 degrees off)
+[00:00:14.146] SENSORS: The right IMU measured its gyro bias
+[00:00:17.153] Processed: BPM=27.76
+[00:00:17.656] Processed: BPM=33.44
+[00:00:18.216] Processed: BPM=41.76
+[00:00:19.057] Processed: BPM=94.59
+[00:00:21.729] Processed: BPM=45.40
+[00:00:23.502] Processed: BPM=34.12
+[00:00:24.907] Processed: BPM=30.77
+[00:00:27.357] Session stopped by user.
+[00:00:27.357] Session ended
+[00:00:27.499] Link: IMU: 549 received, 0 lost; LIFT: 18 received, 0 lost; STEP: 17 received, 0 lost; parse errors 0, unknown lines 0
+[00:00:27.499] Prediction: Predicted 80 ms ahead within ±30 ms: right 0% (0/2), left 13% (2/15), last 20 12%
+[00:00:27.501] Tempo: no steps scored yet

@@ -1,0 +1,93 @@
+Session log started at 2026-12-23_12-13-48 (t=0.000)
+[00:00:00.000] DEBUG: Attempting to initialize MidiBeatSync...
+[00:00:00.000] DEBUG: MidiBeatSync initialized successfully.
+[00:00:00.000] Starting in DYNAMIC MODE
+[00:00:00.000] Run type: dynamic
+[00:00:00.000] Prediction model enabled: lgbm_model.joblib
+[00:00:00.000] Mode Activated: DynamicMode
+[00:00:00.000] Session started
+[00:00:00.000] DEBUG: Attempting to open serial port COM5...
+[00:00:00.000] Receiver on COM5 at 921600 baud
+[00:00:00.000] Receiver firmware: protocol 3 (IMU)
+[00:00:00.000] Setting smoothing window to 3
+[00:00:00.000] Smoothing window set response: ACK,WINDOW,3
+[00:00:00.000] Setting update stride to 1
+[00:00:00.000] Update stride set response: ACK,STRIDE,1
+[00:00:00.000] ACK,RESET received
+[00:00:00.000] ACK,START received
+[00:00:00.000] Session handshake completed
+[00:00:00.000] Running main loop...
+[00:00:00.000] Session timer started - music is now playing
+[00:00:00.020] IMU calibration: imu_calibration.json, from session session_2026-12-20_14-58-54, made 2026-12-20T15:00:03
+[00:00:00.213] Foot-path models: 6000 rows from foot_path_rows.npz
+[00:00:00.213] Tempo from the FSR steps and the strike prediction at (40.0, 50.0, 65.0, 80.0) % of each step (Kalman filter, engine/predicted_tempo.py)
+[00:00:00.213] Phase alignment off (output latency 30 ms, kp 1.0, dead-band 0 ms, max nudge 15%, phase reset 100 ms, start: on the step after 10 steps, standing: pause, max tempo change 5% per beat)
+[00:00:01.217] SENSORS: The right IMU is calibrated
+[00:00:01.218] SENSORS: WARNING: the right IMU sits 41 degrees off its calibration: it has moved on the shoe (or the foot was not flat on the ground). Record a new calibration walk
+[00:00:01.694] SENSORS: WARNING: Frequent IMU bus errors on the left foot (25796 so far): check its wiring
+[00:00:15.998] Processed: BPM=120.00
+[00:00:16.206] Processed: BPM=284.36
+[00:00:16.235] SENSORS: WARNING: No data from the left IMU: check its wiring and power
+[00:00:17.599] Processed: BPM=74.95
+[00:00:18.099] Processed: BPM=85.67
+[00:00:21.340] SENSORS: The left IMU sends data again
+[00:00:22.107] Processed: BPM=30.56
+[00:00:22.341] SENSORS: WARNING: No data from the left IMU: check its wiring and power
+[00:00:22.698] Processed: BPM=35.30
+[00:00:23.003] Processed: BPM=37.92
+[00:00:23.607] Processed: BPM=79.78
+[00:00:24.382] Processed: BPM=106.95
+[00:00:24.779] Processed: BPM=93.17
+[00:00:26.254] Processed: BPM=72.06
+[00:00:26.821] Processed: BPM=73.80
+[00:00:27.569] Processed: BPM=64.56
+[00:00:28.290] Processed: BPM=82.19
+[00:00:29.172] Processed: BPM=82.46
+[00:00:29.697] Processed: BPM=84.79
+[00:00:30.382] Processed: BPM=86.08
+[00:00:31.017] Processed: BPM=89.64
+[00:00:31.446] Processed: BPM=102.92
+[00:00:32.838] Processed: BPM=77.55
+[00:00:34.100] Processed: BPM=58.31
+[00:00:34.771] Processed: BPM=54.05
+[00:00:37.235] Processed: BPM=41.09
+[00:00:37.308] Processed: BPM=56.43
+[00:00:37.512] Processed: BPM=65.69
+[00:00:37.643] Processed: BPM=327.87
+[00:00:37.949] Processed: BPM=352.94
+[00:00:37.958] Processed: BPM=439.02
+[00:00:39.499] Processed: BPM=96.31
+[00:00:40.206] Processed: BPM=75.31
+[00:00:41.154] Processed: BPM=58.61
+[00:00:41.922] Processed: BPM=74.35
+[00:00:42.053] Processed: BPM=96.77
+[00:00:43.254] Processed: BPM=79.68
+[00:00:43.386] Processed: BPM=123.20
+[00:00:43.522] Processed: BPM=122.45
+[00:00:43.954] Processed: BPM=327.27
+[00:00:44.261] Processed: BPM=204.78
+[00:00:44.657] Processed: BPM=180.00
+[00:00:44.707] Processed: BPM=201.79
+[00:00:45.132] Processed: BPM=206.90
+[00:00:45.455] Processed: BPM=193.55
+[00:00:45.747] Processed: BPM=204.31
+[00:00:46.320] Processed: BPM=80.28
+[00:00:47.152] Processed: BPM=105.88
+[00:00:47.286] Processed: BPM=105.26
+[00:00:48.309] Processed: BPM=58.43
+[00:00:48.870] Processed: BPM=115.31
+[00:00:48.878] Processed: BPM=114.21
+[00:00:49.319] Processed: BPM=129.87
+[00:00:50.273] Processed: BPM=115.46
+[00:00:50.399] Processed: BPM=117.19
+[00:00:51.961] Processed: BPM=72.61
+[00:00:51.968] Processed: BPM=107.46
+[00:00:53.463] Processed: BPM=58.73
+[00:00:54.724] Processed: BPM=61.64
+[00:00:54.854] Processed: BPM=62.18
+[00:00:58.377] SENSORS: The left IMU sends data again
+[00:00:58.397] Session stopped by user.
+[00:00:58.397] Session ended
+[00:00:58.524] Link: IMU: 1170 received, 0 lost; LIFT: 121 received, 0 lost; STEP: 57 received, 0 lost; parse errors 0, unknown lines 0
+[00:00:58.526] Prediction: Predicted 80 ms ahead within ±30 ms: right 17% (1/6), left 4% (2/51), last 20 5%
+[00:00:58.528] Tempo: the music was 6.6 BPM from the walking pace on average, within ±2 BPM at 33% of 12 steps

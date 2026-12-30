@@ -1,0 +1,94 @@
+Session log started at 2026-12-30_19-46-20 (t=0.000)
+[00:00:00.000] DEBUG: Attempting to initialize MidiBeatSync...
+[00:00:00.000] DEBUG: MidiBeatSync initialized successfully.
+[00:00:00.000] Starting in MANUAL MODE.
+[00:00:00.000] Using default song BPM: 120.0
+[00:00:00.000] Run type: manual
+[00:00:00.000] Prediction model enabled: lgbm_model.joblib
+[00:00:00.000] Mode Activated: ManualMode
+[00:00:00.000] Session started
+[00:00:00.000] DEBUG: Attempting to open serial port COM5...
+[00:00:00.000] Receiver on COM5 at 921600 baud
+[00:00:00.000] Receiver firmware: protocol 3 (IMU)
+[00:00:00.000] Setting smoothing window to 3
+[00:00:00.000] Smoothing window set response: ACK,WINDOW,3
+[00:00:00.000] Setting update stride to 1
+[00:00:00.000] Update stride set response: ACK,STRIDE,1
+[00:00:00.000] ACK,RESET received
+[00:00:00.000] ACK,START received
+[00:00:00.000] Session handshake completed
+[00:00:00.000] Sending CAL_WEIGHT,30000 to the receiver
+[00:00:00.000] Running main loop...
+[00:00:00.000] Session timer started - music is now playing
+[00:00:00.010] IMU calibration: imu_calibration.json, from session session_2026-12-30_18-34-19, made 2026-12-30T18:35:06
+[00:00:00.123] Foot-path models: 6000 rows from foot_path_rows.npz
+[00:00:00.123] Tempo from the FSR steps and the strike prediction at (40.0, 50.0, 65.0, 80.0) % of each step (Kalman filter, engine/predicted_tempo.py)
+[00:00:00.142] RECEIVER: ACK,CAL_WEIGHT
+[00:00:00.142] RECEIVER: ACK,CAL_WEIGHT,DISPATCHED
+[00:00:00.144] RECEIVER: ACK,CAL_WEIGHT,0
+[00:00:01.126] SENSORS: The right IMU is calibrated
+[00:00:01.126] SENSORS: The right IMU sits as in its calibration (6.3 degrees off)
+[00:00:01.126] SENSORS: The left IMU is calibrated
+[00:00:01.126] SENSORS: The left IMU sits as in its calibration (4.3 degrees off)
+[00:00:06.729] Processed: BPM=120.00
+[00:00:07.514] Processed: BPM=76.40
+[00:00:08.274] Processed: BPM=78.40
+[00:00:09.026] Processed: BPM=79.81
+[00:00:09.862] Processed: BPM=81.32
+[00:00:10.502] Processed: BPM=80.89
+[00:00:11.229] Processed: BPM=82.37
+[00:00:11.947] Processed: BPM=83.02
+[00:00:12.646] Processed: BPM=85.50
+[00:00:13.061] RECEIVER: ACK,CAL_WEIGHT,1650
+[00:00:13.458] Processed: BPM=85.31
+[00:00:14.013] Processed: BPM=88.06
+[00:00:14.689] Processed: BPM=89.24
+[00:00:15.356] Processed: BPM=88.57
+[00:00:16.076] Processed: BPM=84.36
+[00:00:16.934] Processed: BPM=80.43
+[00:00:17.549] Processed: BPM=82.98
+[00:00:18.240] Processed: BPM=85.50
+[00:00:18.955] Processed: BPM=83.79
+[00:00:19.597] Processed: BPM=90.83
+[00:00:20.440] Processed: BPM=85.25
+[00:00:21.016] Processed: BPM=84.55
+[00:00:21.748] Processed: BPM=84.16
+[00:00:22.476] Processed: BPM=80.65
+[00:00:23.215] Processed: BPM=82.01
+[00:00:24.014] Processed: BPM=84.98
+[00:00:24.622] Processed: BPM=86.19
+[00:00:25.248] Processed: BPM=92.02
+[00:00:25.979] Processed: BPM=85.49
+[00:00:26.723] Processed: BPM=80.03
+[00:00:27.440] Processed: BPM=95.96
+[00:00:27.941] Processed: BPM=98.30
+[00:00:28.598] Processed: BPM=93.49
+[00:00:29.188] Processed: BPM=99.68
+[00:00:29.810] Processed: BPM=97.24
+[00:00:30.574] Processed: BPM=91.09
+[00:00:31.049] Processed: BPM=102.01
+[00:00:31.604] Processed: BPM=106.81
+[00:00:32.271] Processed: BPM=93.23
+[00:00:32.808] Processed: BPM=104.41
+[00:00:33.529] Processed: BPM=101.50
+[00:00:34.038] Processed: BPM=95.13
+[00:00:34.700] Processed: BPM=93.40
+[00:00:35.346] Processed: BPM=91.39
+[00:00:35.949] Processed: BPM=99.56
+[00:00:36.609] Processed: BPM=105.03
+[00:00:37.109] Processed: BPM=101.03
+[00:00:37.695] Processed: BPM=100.79
+[00:00:38.312] Processed: BPM=100.55
+[00:00:38.926] Processed: BPM=94.53
+[00:00:39.606] Processed: BPM=105.21
+[00:00:40.096] Processed: BPM=100.26
+[00:00:40.720] Processed: BPM=97.13
+[00:00:41.324] Processed: BPM=98.62
+[00:00:42.021] Processed: BPM=88.61
+[00:00:42.756] Processed: BPM=93.70
+[00:00:50.239] Session stopped by user.
+[00:00:50.239] Session ended
+[00:00:50.239] Calibration walk recorded. The GUI calibrates from it now; from the command line run: python utils/analysis/calibrate_imus.py "C:\Users\Rund\Desktop\computer science\BrainSync Project\BrainSync\server\logs\Diar\calibration_runs\session_2026-12-30_19-46-20"
+[00:00:50.357] Link: IMU: 1007 received, 0 lost; LIFT: 58 received, 0 lost; STEP: 55 received, 0 lost; parse errors 0, unknown lines 0
+[00:00:50.357] Prediction: Predicted 80 ms ahead within ±30 ms: right 75% (21/28), left 67% (18/27), last 20 85%
+[00:00:50.357] Tempo: the music was 28.9 BPM from the walking pace on average, within ±2 BPM at 0% of 51 steps
